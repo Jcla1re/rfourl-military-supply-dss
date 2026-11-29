@@ -170,6 +170,7 @@ final class PosCheckout
                 'item_id'       => $line['item_id'],
                 'quantity_sold' => $line['qty'],
                 'selling_price' => $line['unit_price'],
+                'unit_cost'     => $locked[$line['item_id']]['unit_cost'] ?? null, // cost when sold, for Reports' gross profit
             ]);
 
             $newStock = $productModel->changeStock($line['item_id'], -$line['qty']);

@@ -56,7 +56,7 @@ trait TrendFixture
             'is_active' => ['type' => 'INTEGER', 'default' => 1]], 'item_id');
         $make('sales_transaction', ['sales_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'sale_date' => ['type' => 'DATETIME'], 'total_amount' => ['type' => 'REAL', 'default' => 0]] + \Tests\Support\SalesVoidColumns::FIELDS, 'sales_id');
         $make('sales_item', ['sales_item_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'sales_id' => ['type' => 'INTEGER'], 'item_id' => ['type' => 'VARCHAR', 'constraint' => 15],
-            'quantity_sold' => ['type' => 'INTEGER'], 'selling_price' => ['type' => 'REAL']], 'sales_item_id');
+            'quantity_sold' => ['type' => 'INTEGER'], 'selling_price' => ['type' => 'REAL'], 'unit_cost' => ['type' => 'REAL', 'null' => true]], 'sales_item_id');
         $make('pdss_computation', ['computation_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'item_id' => ['type' => 'VARCHAR', 'constraint' => 15], 'computed_at' => ['type' => 'DATETIME', 'null' => true],
             'annual_demand' => ['type' => 'REAL', 'default' => 0], 'avg_daily_demand' => ['type' => 'REAL'], 'demand_std_dev' => ['type' => 'REAL', 'default' => 0], 'lead_time_days' => ['type' => 'INTEGER', 'default' => 7],
             'service_level_z' => ['type' => 'REAL'], 'safety_stock' => ['type' => 'REAL'], 'reorder_point' => ['type' => 'REAL', 'default' => 0], 'eoq_value' => ['type' => 'REAL', 'default' => 0],
