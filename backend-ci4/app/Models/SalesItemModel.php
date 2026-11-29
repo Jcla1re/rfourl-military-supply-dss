@@ -17,6 +17,7 @@ class SalesItemModel extends Model
         'item_id',
         'quantity_sold',
         'selling_price',
+        'unit_cost',     // cost at the time of sale (PosCheckout); NULL = sold before costs were recorded
         'is_bulk',
     ];
 

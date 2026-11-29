@@ -219,7 +219,7 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
         $this->assertStringContainsString('rp-voided', $rows->item(2)->getAttribute('class'));
         $total = preg_replace('/\s+/', ' ', $x->query('//tr[@id="salesTotal"]')->item(0)->textContent);
         $this->assertStringContainsString('Period total (2 receipts)', $total);
-        $this->assertStringContainsString('₱490.00', $total);
+        $this->assertStringContainsString('490.00', $total, 'Table cells are plain numbers: the ₱ is in the column header.');
     }
 
     public function testTheReportsPdfShowsTheLabelAndTheRealTotal(): void
@@ -228,7 +228,7 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
 
         $this->assertSame(1, substr_count($pdf, 'Voided duplicate of #1002'));
         $this->assertStringContainsString('Period total (2 receipts)', $pdf);
-        $this->assertStringContainsString('₱490.00', $pdf);
+        $this->assertStringContainsString('490.00', $pdf);
     }
 
     public function testTheReportsCsvKeepsItsColumnsAndMarksItInTheOrColumn(): void

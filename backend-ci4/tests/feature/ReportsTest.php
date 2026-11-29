@@ -46,7 +46,7 @@ final class ReportsTest extends CIUnitTestCase
             $forge->createTable($name);
         };
         $make('sales_transaction', ['sales_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'receipt_no' => $str, 'or_number' => $str, 'user_id' => $int, 'sale_date' => $when, 'payment_method' => $str, 'cash_amount' => $real, 'gcash_amount' => $real, 'gcash_reference_no' => $str, 'subtotal' => $real, 'discount' => $real, 'total_amount' => $real] + \Tests\Support\SalesVoidColumns::FIELDS, 'sales_id');
-        $make('sales_item', ['sales_item_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'sales_id' => $int, 'item_id' => $str, 'quantity_sold' => $int, 'selling_price' => $real, 'is_bulk' => ['type' => 'INTEGER', 'default' => 0]], 'sales_item_id');
+        $make('sales_item', ['sales_item_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'sales_id' => $int, 'item_id' => $str, 'quantity_sold' => $int, 'selling_price' => $real, 'unit_cost' => ['type' => 'REAL', 'null' => true], 'is_bulk' => ['type' => 'INTEGER', 'default' => 0]], 'sales_item_id');
         $make('app_settings', ['key' => $str, 'value' => $str], 'key');
         $make('inventory_log', ['log_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'item_id' => $str, 'user_id' => $int, 'log_type' => $str, 'quantity_changed' => $int, 'stock_after_change' => $int, 'reference_so_id' => $str, 'notes' => $str, 'timestamp' => $when], 'log_id');
 
@@ -203,7 +203,7 @@ final class ReportsTest extends CIUnitTestCase
 
         $this->assertSame(['SO-0002'], array_column(AccountingReports::purchasesJournal('2026-11-05', '2026-11-07')['rows'], 'so_id'));
         $this->assertSame(0, AccountingReports::summary('2026-12-01', '2026-12-31')['receipts'], 'An empty range is zero, not an error.');
-        $this->assertSame(['rows' => [], 'days' => [], 'total' => ['count' => 0, 'gross' => 0.0, 'discount' => 0.0, 'net' => 0.0, 'cash' => 0.0, 'gcash' => 0.0]], AccountingReports::salesJournal('2026-12-01', '2026-12-31'));
+        $this->assertSame(['rows' => [], 'days' => [], 'groups' => [], 'group' => 'day', 'total' => ['count' => 0, 'gross' => 0.0, 'discount' => 0.0, 'net' => 0.0, 'cash' => 0.0, 'gcash' => 0.0]], AccountingReports::salesJournal('2026-12-01', '2026-12-31'));
         // both edges are whole days: 23:59 on the last day is in, 00:00 the day after is out
         $this->assertContains('1004', array_column(AccountingReports::salesJournal('2026-11-08', '2026-11-08')['rows'], 'receipt_no'));
         $this->assertNotContains('1005', array_column(AccountingReports::salesJournal('2026-11-08', '2026-11-08')['rows'], 'receipt_no'));
@@ -230,17 +230,18 @@ final class ReportsTest extends CIUnitTestCase
         $this->assertSame(3, $x->query('//table[@id="salesJournal"]//tr[contains(@class,"rp-row")]')->length);
         $this->assertSame(2, $x->query('//table[@id="salesJournal"]//tr[contains(@class,"rp-sub")]')->length, 'One subtotal per day.');
         $headers = array_map(static fn ($th) => trim($th->textContent), iterator_to_array($x->query('//table[@id="salesJournal"]/thead//th')));
-        $this->assertSame(['Receipt No.', 'OR No.', 'Date & Time', 'Cashier', 'Gross', 'Discount', 'Net', 'Cash', 'GCash'], $headers);
+        $this->assertSame(['Receipt No.', 'OR No.', 'Date & Time', 'Cashier', 'Gross (₱)', 'Discount (₱)', 'Net (₱)', 'Cash (₱)', 'GCash (₱)'], $headers, 'The peso sign is in the header, once.');
         $first = preg_replace('/\s+/', ' ', $x->query('//table[@id="salesJournal"]//tr[contains(@class,"rp-row")]')->item(0)->textContent);
         $this->assertStringContainsString('#1002', $first);
         $this->assertStringContainsString('A-0001', $first);
-        $this->assertStringContainsString('₱1,000.00', $first);
+        $this->assertStringContainsString('1,000.00', $first);
+        $this->assertStringNotContainsString('₱', $first, 'Table cells are plain numbers.');
         $second = preg_replace('/\s+/', ' ', $x->query('//table[@id="salesJournal"]//tr[contains(@class,"rp-row")]')->item(1)->textContent);
         $this->assertStringContainsString('#1003 — ', $second, 'No OR number: "—".');
         $total = preg_replace('/\s+/', ' ', $x->query('//tr[@id="salesTotal"]')->item(0)->textContent);
-        $this->assertStringContainsString('₱1,550.50', $total);
-        $this->assertStringContainsString('₱60.00', $total);
-        $this->assertStringContainsString('₱1,490.50', $total);
+        $this->assertStringContainsString('1,550.50', $total);
+        $this->assertStringContainsString('60.00', $total);
+        $this->assertStringContainsString('1,490.50', $total);
     }
 
     public function testThePurchasesJournalPageShowsDashesForMissingNumbers(): void
@@ -249,9 +250,10 @@ final class ReportsTest extends CIUnitTestCase
         $rows = $x->query('//table[@id="purchasesJournal"]//tr[contains(@class,"rp-row")]');
 
         $this->assertSame(2, $rows->length);
-        $this->assertStringContainsString('PO-2026-0001 DR-2026-0001 Tactical Gear Inc Nov 4, 2026 2 ₱820.00', preg_replace('/\s+/', ' ', $rows->item(0)->textContent));
-        $this->assertStringContainsString('— — Quiapo Patches Co Nov 6, 2026 1 ₱100.00', preg_replace('/\s+/', ' ', $rows->item(1)->textContent));
-        $this->assertStringContainsString('₱920.00', $x->query('//tr[@id="purchasesTotal"]')->item(0)->textContent);
+        $this->assertStringContainsString('PO-2026-0001 DR-2026-0001 Tactical Gear Inc Nov 4, 2026 2 820.00', preg_replace('/\s+/', ' ', $rows->item(0)->textContent));
+        $this->assertStringContainsString('— — Quiapo Patches Co Nov 6, 2026 1 100.00', preg_replace('/\s+/', ' ', $rows->item(1)->textContent));
+        $this->assertStringContainsString('920.00', $x->query('//tr[@id="purchasesTotal"]')->item(0)->textContent);
+        $this->assertSame(2, $x->query('//table[@id="purchasesJournal"]//tr[contains(@class,"rp-sub")]')->length, 'One subtotal per day with orders.');
     }
 
     public function testThePeriodSummaryPageIsLabelledForTheAccountant(): void
@@ -268,20 +270,23 @@ final class ReportsTest extends CIUnitTestCase
             $values[$label] = trim($x->query('.//span[@class="rp-ps-value"]', $row)->item(0)->textContent);
         }
         $this->assertSame([
-            'Gross sales' => '₱1,550.50', 'Less: discounts' => '₱60.00', 'Net sales' => '₱1,490.50', 'Cash' => '₱1,050.50', 'GCash' => '₱440.00',
+            'Gross sales' => '₱1,550.50', 'Less: discounts' => '₱60.00', 'Net sales' => '₱1,490.50',
+            // These receipts have no sale lines, so nothing has a cost: left out of gross profit, never shown as profit.
+            'Less: cost of items sold' => '₱0.00', 'Less: sales with no cost (not counted)' => '₱1,490.50', 'Gross profit' => '₱0.00',
+            'Cash' => '₱1,050.50', 'GCash' => '₱440.00',
             'Total purchases (orders received)' => '₱920.00', 'Receipts' => '3', 'Orders received' => '2',
         ], $values);
-        $this->assertSame(['Sales', 'Net sales received as', 'Purchases', 'Counts'], array_map(static fn ($h) => trim($h->textContent), iterator_to_array($x->query('//div[@id="periodSummary"]//*[contains(@class,"rp-ps-heading")]'))));
+        $this->assertSame(['Sales and profit', 'Net sales received as', 'Purchases', 'Counts'], array_map(static fn ($h) => trim($h->textContent), iterator_to_array($x->query('//div[@id="periodSummary"]//*[contains(@class,"rp-ps-heading")]'))));
     }
 
     public function testThePageHasTheThreeTabsAndTheExportButtonsKeepingTheRange(): void
     {
         $x = $this->html($this->owner('admin/reports?type=purchases&from=' . self::FROM . '&to=' . self::TO));
 
-        $this->assertSame(['Sales Journal', 'Purchases Journal', 'Period Summary'], array_map(static fn ($a) => trim($a->textContent), iterator_to_array($x->query('//nav[contains(@class,"rp-tabs")]/a'))));
+        $this->assertSame(['Sales Journal', 'Purchases Journal', 'Period Summary', 'Inventory Value'], array_map(static fn ($a) => trim($a->textContent), iterator_to_array($x->query('//nav[contains(@class,"rp-tabs")]/a'))));
         $this->assertStringContainsString('Purchases Journal', $x->query('//nav[contains(@class,"rp-tabs")]/a[contains(@class,"active")]')->item(0)->textContent);
         $this->assertSame(0, $x->query('//*[contains(@class,"topbar")]//a[contains(@href,"admin/reports/pdf") or contains(@href,"admin/reports/csv")]')->length, 'Export buttons are not in the green header.');
-        $this->assertStringContainsString('rp-btn-secondary', $x->query('//form[@id="rpFilter"]/a[normalize-space()="This month"]')->item(0)->getAttribute('class'));
+        $this->assertStringContainsString('rp-btn-secondary', $x->query('//form[@id="rpFilter"]//button[@id="rpRange"]')->item(0)->getAttribute('class'));
         foreach (['pdf' => 'Export PDF', 'csv' => 'Export CSV'] as $kind => $label) {
             $a = $x->query('//form[@id="rpFilter"]//div[contains(@class,"rp-exports")]/a[contains(@href,"admin/reports/' . $kind . '")]')->item(0);
             $this->assertNotNull($a, $label);
@@ -332,8 +337,9 @@ final class ReportsTest extends CIUnitTestCase
 
         $this->assertSame(['PO No', 'DR No', 'Supplier', 'Date Received', 'Items', 'Amount'], $rows[0]);
         $this->assertSame(['PO-2026-0001', 'DR-2026-0001', 'Tactical Gear Inc', '2026-11-04', '2', '820.00'], $rows[1]);
-        $this->assertSame(['—', '—', 'Quiapo Patches Co', '2026-11-06', '1', '100.00'], $rows[2]);
-        $this->assertSame(['Period total', '', '', '', '2 orders', '920.00'], $rows[3]);
+        $this->assertSame(['Daily subtotal', '', '', '2026-11-04', '1 order', '820.00'], $rows[2]);
+        $this->assertSame(['—', '—', 'Quiapo Patches Co', '2026-11-06', '1', '100.00'], $rows[3]);
+        $this->assertSame(['Period total', '', '', '', '2 orders', '920.00'], end($rows));
     }
 
     public function testThePeriodSummaryCsv(): void
@@ -344,9 +350,13 @@ final class ReportsTest extends CIUnitTestCase
         $this->assertSame('Totals for the accountant to post to the trial balance.', $rows[1][0]);
         $this->assertSame(['Item', 'Amount'], $rows[2]);
         $this->assertSame([
-            ['Gross sales', '1550.50'], ['Less: discounts', '60.00'], ['Net sales', '1490.50'], ['Cash', '1050.50'], ['GCash', '440.00'],
+            ['Gross sales', '1550.50'], ['Less: discounts', '60.00'], ['Net sales', '1490.50'],
+            ['Less: cost of items sold', '0.00'], ['Less: sales with no cost (not counted)', '1490.50'], ['Gross profit', '0.00'], ['Margin', '—'],
+            ['Cash', '1050.50'], ['GCash', '440.00'],
             ['Total purchases (orders received)', '920.00'], ['Receipts', '3'], ['Orders received', '2'],
-        ], array_slice($rows, 3));
+        ], array_slice($rows, 3, 12));
+        $this->assertStringStartsWith('₱1,490.50 of net sales has no cost recorded', $rows[15][0]);
+        $this->assertSame(['Breakdown by day'], $rows[17]);
     }
 
     public function testTheCsvDefusesSpreadsheetFormulasInNames(): void
@@ -378,11 +388,11 @@ final class ReportsTest extends CIUnitTestCase
         $data = ['from' => self::FROM, 'to' => self::TO, 'generatedAt' => 'Nov 15, 2026 9:00 AM'];
 
         $sales = view('reports/pdf', $data + ['type' => 'sales', 'report' => AccountingReports::salesJournal(self::FROM, self::TO)]);
-        foreach (['Sales Journal', 'November 2, 2026 to November 8, 2026', '#1002', 'A-0001', '₱1,550.50', '₱1,490.50', 'Subtotal'] as $text) {
+        foreach (['Sales Journal', 'November 2, 2026 to November 8, 2026', '#1002', 'A-0001', 'Gross (₱)', '1,550.50', '1,490.50', 'Subtotal'] as $text) {
             $this->assertStringContainsString($text, $sales);
         }
         $purchases = view('reports/pdf', $data + ['type' => 'purchases', 'report' => AccountingReports::purchasesJournal(self::FROM, self::TO)]);
-        foreach (['Purchases Journal', 'PO-2026-0001', 'DR-2026-0001', '₱820.00', '₱920.00'] as $text) {
+        foreach (['Purchases Journal', 'PO-2026-0001', 'DR-2026-0001', 'Amount (₱)', '820.00', '920.00'] as $text) {
             $this->assertStringContainsString($text, $purchases);
         }
         $summary = view('reports/pdf', $data + ['type' => 'summary', 'report' => AccountingReports::summary(self::FROM, self::TO)]);
@@ -483,7 +493,8 @@ final class ReportsTest extends CIUnitTestCase
             $rows[] = ['receipt_no' => (string) (5000 + $i), 'or_number' => null, 'date' => '2026-11-02', 'time' => '9:00 AM',
                 'cashier' => 'Owner', 'voided' => null, 'duplicate' => false] + $money;
         }
-        $report = ['rows' => $rows, 'days' => [['date' => '2026-11-02', 'count' => 30] + $money], 'total' => ['count' => 30] + $money];
+        $report = ['rows' => array_map(static fn ($r) => $r + ['group' => '2026-11-02'], $rows), 'days' => [['date' => '2026-11-02', 'count' => 30] + $money],
+            'groups' => [['key' => '2026-11-02', 'start' => '2026-11-02', 'end' => '2026-11-02', 'label' => 'Nov 2, 2026', 'count' => 30] + $money], 'group' => 'day', 'total' => ['count' => 30] + $money];
         $pdf    = view('reports/pdf', ['type' => 'sales', 'from' => self::FROM, 'to' => self::TO, 'generatedAt' => 'now', 'report' => $report]);
 
         // 30 receipts + 1 subtotal + 1 total = 32 rows: 22 on the first page, 10 on the second.
