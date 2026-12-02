@@ -83,12 +83,12 @@ final class SupplierTrendTest extends CIUnitTestCase
         $pdf->assertStatus(200);
         $this->assertSame('application/pdf', $pdf->response()->getHeaderLine('Content-Type'));
         $this->assertStringStartsWith('%PDF', (string) $pdf->response()->getBody());
-        $this->assertStringContainsString('trend-suppliers-w-2026-09-14_2026-12-02.pdf', $pdf->response()->getHeaderLine('Content-Disposition'));
+        $this->assertStringContainsString('sales-demand-trends-suppliers-w-2026-09-14_2026-12-02.pdf', $pdf->response()->getHeaderLine('Content-Disposition'));
 
         $csv = $this->asOwner()->get('admin/trend-analysis/suppliers/csv?group=y');
         $csv->assertStatus(200);
         $this->assertStringStartsWith('text/csv', $csv->response()->getHeaderLine('Content-Type'));
-        $this->assertStringContainsString('trend-suppliers-y-2025_2026.csv', $csv->response()->getHeaderLine('Content-Disposition'));
+        $this->assertStringContainsString('sales-demand-trends-suppliers-y-2025_2026.csv', $csv->response()->getHeaderLine('Content-Disposition'));
     }
 
     public function testTheYearlyWindowIsLabelledByYears(): void
@@ -109,7 +109,7 @@ final class SupplierTrendTest extends CIUnitTestCase
         Services::injectMock('renderer', $views);
         $pdf = $this->asOwner()->get('admin/trend-analysis/suppliers/pdf?group=y');
         $this->assertStringContainsString('Window</td><td>2025 – 2026</td>', $views->html['admin/trend_suppliers_pdf']);
-        $this->assertStringContainsString('trend-suppliers-y-2025_2026.pdf', $pdf->response()->getHeaderLine('Content-Disposition'));
+        $this->assertStringContainsString('sales-demand-trends-suppliers-y-2025_2026.pdf', $pdf->response()->getHeaderLine('Content-Disposition'));
     }
 
     public function testTheSupplierIdIsMatchedExactlyAndEncodedInLinks(): void
@@ -213,7 +213,7 @@ final class SupplierTrendTest extends CIUnitTestCase
         $pdfHtml = $views->html['admin/trend_suppliers_pdf'];
         $this->assertStringNotContainsString('<script>alert', $pdfHtml);
         $this->assertStringContainsString('&lt;script&gt;alert', $pdfHtml);
-        $this->assertStringContainsString('Trend Analysis — Suppliers', $pdfHtml);
+        $this->assertStringContainsString('Sales &amp; Demand Trends — Suppliers', $pdfHtml);
         $this->assertStringContainsString('vs Jan 1 – Dec 2, 2025 (same days)', $pdfHtml);
         $this->assertSame(1, substr_count($pdfHtml, 'Generated'), '"Generated" once, in the footer.');
         $this->assertStringContainsString('<p class="note">Generated ', $pdfHtml);

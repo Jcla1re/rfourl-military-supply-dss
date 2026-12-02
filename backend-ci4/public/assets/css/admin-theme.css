@@ -567,20 +567,25 @@ body {
     color: #9aa08c;
 }
 
+/* Links at 14px (the standard admin menu size), icons at 18px; section labels (0.7rem) and the
+   footer name / role (13px / 12px) stay smaller so the hierarchy holds. */
 .sidebar .nav-link {
     color: var(--sidebar-text);
-    padding: 0.6rem 1.25rem;
+    font-size: 0.875rem;
+    padding: 0.6rem 1rem 0.6rem 1.25rem; /* left matches the section labels; 1rem right leaves room for the longest label */
     border-radius: 0;
     display: flex;
     align-items: center;
-    gap: 0.6rem;
+    gap: 0.5rem;
     text-decoration: none;
     transition: background-color 0.15s ease, color 0.15s ease, padding 0.2s ease, gap 0.2s ease;
 }
 
 .sidebar .nav-link > i,
 .sidebar .nav-link .nav-icon {
-    width: 1.1rem;
+    width: 1.125rem;
+    font-size: 1.125rem;
+    line-height: 1;
     flex-shrink: 0;
     text-align: center;
     position: relative;
@@ -589,9 +594,13 @@ body {
     justify-content: center;
 }
 
+/* Reorder Alerts' SVG draws in the middle 512 of its 640 viewBox (80%), so at 22.5px its drawing is
+   18px, as big as the font icons; the negative margin keeps its box at 18px so every row is the same height. */
 .sidebar .nav-link .nav-icon svg {
-    width: 2rem;
-    height: 2rem;
+    width: 1.40625rem;
+    height: 1.40625rem;
+    margin: -0.140625rem;
+    flex-shrink: 0;
 }
 
 .sidebar .nav-link .icon-fill {
@@ -715,9 +724,10 @@ body {
 }
 .sidebar .user-text:has(> .user-name) { min-width: 0; }
 .sidebar .user-name {
-    font-weight: 600; color: #fff; font-size: 0.9rem;
+    font-weight: 600; color: #fff; font-size: 0.8125rem;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.sidebar .user-text small { font-size: 0.75rem; }
 
 /* ===== Account menu (collapsed sidebar; partials/_account_menu.php + assets/js/account-menu.js) =====
    Collapsed: the avatar link is replaced by an "Account menu" button. Expanded: unchanged. */

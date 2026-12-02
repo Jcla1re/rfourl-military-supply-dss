@@ -2966,7 +2966,7 @@
     },
     {
       "name": "IT-17 / IT-18 Exports",
-      "description": "Sales CSV for one day and one month, Sales PDF, and the Trend Analysis page. Row counts must be compared with the database (see SQL in docs/testing).",
+      "description": "Sales CSV for one day and one month, Sales PDF, and the Sales & Demand Trends page. Row counts must be compared with the database (see SQL in docs/testing).",
       "item": [
         {
           "name": "Login as admin",
@@ -3058,7 +3058,7 @@
           }
         },
         {
-          "name": "Trend Analysis page, filtered",
+          "name": "Sales & Demand Trends page, filtered",
           "request": {
             "method": "GET",
             "header": [],

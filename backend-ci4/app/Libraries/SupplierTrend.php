@@ -806,7 +806,7 @@ class SupplierTrend
         $w = $d['window'];
         [$from, $to] = $d['group'] === 'y' ? [substr($w['from'], 0, 4), substr($w['to'], 0, 4)] : [$w['from'], $w['to']];
 
-        return 'trend-suppliers-' . $d['group'] . '-' . $from . '_' . $to . '.' . $ext;
+        return 'sales-demand-trends-suppliers-' . $d['group'] . '-' . $from . '_' . $to . '.' . $ext;
     }
 
     /** One row per period x supplier (the window's suppliers, or the chosen one). Plain numbers, UTF-8 with BOM. */

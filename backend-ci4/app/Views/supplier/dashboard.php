@@ -91,7 +91,7 @@
                             <span class="icon-badge"><i class="bi bi-exclamation-lg text-danger"></i></span>
                             <div class="flex-grow-1">
                                 <div class="title">New <?= $o['priority'] === 'Urgent' ? 'Urgent ' : '' ?>Order &mdash; <?= esc(\App\Models\StockOrderModel::label($o)) ?><?php if ($o['priority'] === 'Planned'): ?> <span class="prio-pill">Planned</span><?php endif; ?></div>
-                                <div class="small">RfourL Military Apparel has placed a new stock order.</div>
+                                <div class="small">RfourL Military Supply has placed a new stock order.</div>
                                 <div class="small"><strong>Items:</strong> <?php foreach ($o['lines'] as $l): ?><?= esc($l['item_name'] ?? $l['item_id']) ?> &times;<?= esc($l['order_quantity']) ?> <?php endforeach; ?></div>
                                 <div class="small"><strong>Requested delivery:</strong> <?= !empty($o['expected_delivery_date']) ? esc(date('M j, Y', strtotime($o['expected_delivery_date']))) : '—' ?></div>
                                 <div class="d-flex gap-2 mt-2">
