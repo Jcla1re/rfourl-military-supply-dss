@@ -137,41 +137,94 @@ class TrendReport
 
     // ------------------------------------------------------------------ projection
 
-    /** The projection section (App\Libraries\DemandProjection), or null when the page data has none. */
+    /**
+     * The projection section (App\Libraries\DemandProjection, B5): the next 12 months for the page's scope, the method,
+     * the chart (projection against the same month last year) and the order suggestions for that scope
+     * (App\Libraries\OrderSuggestion). Null when the page data has none.
+     */
     private static function projection(array $d): ?array
     {
         $p = $d['projection'] ?? null;
-        if (! is_array($p)) {
+        if (! is_array($p) || ! isset($p['months'])) {
             return null;
         }
 
         $rows = [];
         foreach ($p['months'] as $m) {
             $rows[] = [
-                'month' => $m['name'],
-                'proj'  => $m['projection'] === null ? '—' : number_format((int) round($m['projection'])),
-                'range' => $m['projection'] === null ? '—' : number_format($m['min']) . ' – ' . number_format($m['max']),
-                'years' => $m['years'] === [] ? '—' : implode(', ', array_reverse($m['years'])),
+                'month'     => $m['name'],
+                'proj'      => $m['projection'] === null ? '—' : number_format((int) round($m['projection'])),
+                'range'     => $m['projection'] === null ? '—' : number_format($m['min']) . ' – ' . number_format($m['max']),
+                'last_year' => $m['last_year'] === null ? '—' : number_format($m['last_year']),
+                'years'     => $m['years'] === [] ? '—' : implode(', ', array_reverse($m['years'])),
             ];
         }
 
         $chart = $p['hasData'] ? PdfCharts::dataUri(PdfCharts::lineChart(
             $p['labels'],
-            $p['actual'],
+            $p['lastYear'],
             array_map(static fn ($v) => $v === null ? null : (int) round($v), $p['projection']),
-            ['currentName' => $p['currentYear'] . ' actual', 'previousName' => $p['seriesName'], 'height' => 250]
+            ['currentName' => $p['lastYearName'], 'previousName' => $p['seriesName'], 'height' => 250]
         )) : null;
 
+        // The order suggestions for the scope: per supplier (all items), else per item.
+        $o           = $d['orders'] ?? null;
+        $suggestions = null;
+        if (is_array($o)) {
+            $scopeType = $p['scope']['type'] ?? 'all';
+            if ($scopeType === 'all') {
+                $suggestions = [
+                    'kind' => 'suppliers',
+                    'rows' => array_map(static fn ($s) => ['supplier' => $s['name'], 'next' => $s['label'], 'now' => number_format($s['now']), 'later' => number_format($s['later'])], $o['suppliers']),
+                    'totals' => ['now' => number_format(array_sum(array_column($o['suppliers'], 'now'))), 'later' => number_format(array_sum(array_column($o['suppliers'], 'later')))],
+                    'rest' => self::restLines($o),
+                ];
+            } else {
+                $listed = array_values(array_filter($o['rows'], static fn ($r) => in_array($r['status'], [OrderSuggestion::ORDER_NOW, OrderSuggestion::ORDER_BY, OrderSuggestion::ORDERED_SHORT], true)));
+                if ($scopeType === 'item') {
+                    $listed = $o['rows']; // the one item, whatever its suggestion
+                }
+                $suggestions = [
+                    'kind' => 'items',
+                    'rows' => array_map(static fn ($r) => [
+                        'item'     => $r['name'],
+                        'on_hand'  => number_format($r['on_hand']),
+                        'on_order' => number_format($r['on_order']),
+                        'rop'      => number_format($r['rop']),
+                        'when'     => $r['label'],
+                        'qty'      => in_array($r['status'], [OrderSuggestion::ORDER_NOW, OrderSuggestion::ORDER_BY], true) ? number_format((int) $r['qty']) : '—',
+                        'why'      => $r['why'],
+                    ], $listed),
+                    'rest' => $scopeType === 'item' ? [] : self::restLines($o),
+                ];
+            }
+            $suggestions += ['title' => 'Order suggestions — next 3 months · ' . $o['window_label'], 'footnote' => OrderSuggestion::FOOTNOTE];
+        }
+
         return [
-            'title'      => 'Projection for ' . $p['targetYear'] . ($p['item'] !== null ? ' · ' . $p['item'] : ' · all items'),
-            'method'     => $p['method'],
-            'hasData'    => $p['hasData'],
-            'chart'      => $chart,
-            'rows'       => $rows,
-            'peaks'      => array_column($p['peaks'], 'text'),
-            'suggestion' => $p['suggestion']['text'] ?? null,
-            'seriesName' => $p['seriesName'],
+            'title'       => $p['title'],
+            'method'      => $p['method'],
+            'hasData'     => $p['hasData'],
+            'chart'       => $chart,
+            'rows'        => $rows,
+            'seriesName'  => $p['seriesName'],
+            'suggestions' => $suggestions,
         ];
+    }
+
+    /** The sizes with nothing to order, one line per reason (as on the page). */
+    private static function restLines(array $o): array
+    {
+        $count = static fn (string $status): int => count(array_filter($o['rows'], static fn ($r) => $r['status'] === $status));
+        $lines = [$count(OrderSuggestion::NONE_NEEDED) . ' items: no order needed.'];
+        if (($n = $count(OrderSuggestion::NO_ROP)) > 0) {
+            $lines[] = $n . ' items: ' . lcfirst(OrderSuggestion::noRopLabel($o['lookback'] ?? null)) . '.';
+        }
+        if (($n = $count(OrderSuggestion::NO_SUGGESTION)) > 0) {
+            $lines[] = $n . ' items: no suggestion yet — run the DSS.';
+        }
+
+        return $lines;
     }
 
     // ------------------------------------------------------------------ 3. months

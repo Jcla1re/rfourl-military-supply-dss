@@ -76,19 +76,10 @@ foreach ($products as $p) {
         break;
     }
 }
-?>
-<?= $this->extend('layouts/admin_layout') ?>
 
-<?= $this->section('header_actions') ?>
-<?php if ($tab !== 'suppliers'): // the Suppliers tab has its own controls and exports ?>
-<form method="get" class="ta-filters" id="taFilters">
-    <select name="year" class="form-select ta-year" onchange="this.form.submit()" aria-label="Year">
-        <?php foreach (($years ?? []) as $y): ?>
-            <option value="<?= $y ?>" <?= $y == $selectedYear ? 'selected' : '' ?>><?= $y ?></option>
-        <?php endforeach; ?>
-    </select>
-    <input type="hidden" name="tab" value="<?= esc($tab) ?>">
-    <input type="hidden" name="item" id="taItemValue" value="<?= esc($selectedItem) ?>">
+// The item picker: one markup and one script (#taItemSearch / #taItemValue), in the header and on the Projection tab.
+$itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel): string {
+    ob_start(); ?>
     <div class="ta-item-picker">
         <i class="bi bi-search" aria-hidden="true"></i>
         <input type="search" id="taItemSearch" class="form-control" list="taItemOptions" autocomplete="off"
@@ -100,6 +91,22 @@ foreach ($products as $p) {
             <option value="<?= esc($itemLabel($p)) ?>" data-id="<?= esc($p['item_id']) ?>"></option>
         <?php endforeach; ?>
     </datalist>
+    <?php return (string) ob_get_clean();
+};
+?>
+<?= $this->extend('layouts/admin_layout') ?>
+
+<?= $this->section('header_actions') ?>
+<?php if ($tab !== 'suppliers' && $tab !== 'projection'): // the Suppliers and Projection tabs have their own controls and exports ?>
+<form method="get" class="ta-filters" id="taFilters">
+    <select name="year" class="form-select ta-year" onchange="this.form.submit()" aria-label="Year">
+        <?php foreach (($years ?? []) as $y): ?>
+            <option value="<?= $y ?>" <?= $y == $selectedYear ? 'selected' : '' ?>><?= $y ?></option>
+        <?php endforeach; ?>
+    </select>
+    <input type="hidden" name="tab" value="<?= esc($tab) ?>">
+    <input type="hidden" name="item" id="taItemValue" value="<?= esc($selectedItem) ?>">
+    <?= $itemPicker() ?>
     <a class="btn btn-topbar"
         href="<?= site_url('admin/trend-analysis/pdf') . '?year=' . esc((string) ($selectedYear ?? date('Y'))) . '&item=' . esc((string) ($selectedItem ?? '')) ?>"><i
             class="bi bi-file-earmark-pdf"></i> Export PDF</a>
@@ -126,14 +133,6 @@ foreach ($products as $p) {
     .ta-tab.active { color: #2F5A27; border-bottom-color: #4b6a3f; }
     .ta-panel[hidden] { display: none !important; }
 
-    /* Projection tab */
-    .proj-method { color: #5C6152; font-size: 13px; margin: 10px 0 0; }
-    .proj-peaks { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 8px; }
-    .proj-peaks li { background: #F7F6F2; border-left: 4px solid #4b6a3f; border-radius: 6px; padding: 10px 14px; font-size: 14px; }
-    .proj-peaks li strong { font-weight: 700; }
-    .proj-suggest { margin: 12px 0 0; padding: 12px 14px; background: #E4EFDF; border-radius: 8px; font-weight: 600; }
-    .proj-suggest small { display: block; font-weight: 400; color: #5C6152; margin-top: 2px; }
-    .proj-empty { color: #5C6152; padding: 24px 0; }
 
     /* Header filters (sit in the green top bar) */
     .ta-filters {
@@ -793,6 +792,7 @@ foreach ($products as $p) {
             <a href="<?= esc($tabUrl($key), 'attr') ?>" class="ta-tab<?= $tab === $key ? ' active' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>><?= esc($label) ?></a>
         <?php endforeach; ?>
         <?php if ($tab === 'suppliers' && isset($supplierTrend)): ?><?= view('admin/_trend_suppliers', ['st' => $supplierTrend, 'part' => 'actions']) ?><?php endif; ?>
+        <?php if ($tab === 'projection' && isset($orders)): ?><?= view('admin/_trend_projection', ['projection' => $projection, 'orders' => $orders, 'projScope' => $projScope, 'projSuppliers' => $projSuppliers, 'realSalesNote' => $realSalesNote, 'itemPicker' => $itemPicker, 'part' => 'actions']) ?><?php endif; ?>
     </nav>
 
     <section class="ta-panel" data-panel="overview"<?= $tab === 'overview' ? '' : ' hidden' ?>>
@@ -1040,36 +1040,8 @@ foreach ($products as $p) {
     </div>
     </section>
 
-    <?php $proj = $projection ?? null; ?>
     <section class="ta-panel" data-panel="projection"<?= $tab === 'projection' ? '' : ' hidden' ?>>
-    <div class="row g-3">
-        <div class="col-12">
-            <div class="chart-card">
-                <div class="card-head">
-                    <div>
-                        <h6 id="projTitle">Expected items sold per month in <?= (int) ($proj['targetYear'] ?? (int) date('Y') + 1) ?><?= $selectedItemLabel !== '' ? ' · ' . esc($selectedItemLabel) : '' ?></h6>
-                        <p class="card-sub">Projection (average of past years), with the range of those years and <?= (int) ($proj['currentYear'] ?? date('Y')) ?> so far.</p>
-                    </div>
-                </div>
-                <?php if (empty($proj['hasData'])): ?>
-                    <p class="proj-empty" id="projEmpty"><i class="bi bi-graph-up" aria-hidden="true"></i> Not enough sales history yet to project<?= $selectedItemLabel !== '' ? ' for this item' : '' ?>. A month needs at least one complete past year.</p>
-                <?php else: ?>
-                    <div class="chart-fill"><canvas id="projectionChart" aria-label="Projected items sold per month" role="img"></canvas></div>
-                    <ol class="proj-peaks" id="projPeaks">
-                        <?php foreach ($proj['peaks'] as $peak): ?>
-                            <li><?= esc($peak['text']) ?> <span class="text-muted">(about <?= number_format((int) round($peak['projection'])) ?> items)</span></li>
-                        <?php endforeach; ?>
-                    </ol>
-                    <?php if (! empty($proj['suggestion'])): ?>
-                        <p class="proj-suggest" id="projSuggest"><?= esc($proj['suggestion']['text']) ?>
-                            <?php if (! $proj['suggestion']['has_safety_stock']): ?><small>No safety stock has been calculated for this item yet, so none is added.</small><?php endif; ?>
-                        </p>
-                    <?php endif; ?>
-                <?php endif; ?>
-                <p class="proj-method" id="projMethod">Method: <?= esc($proj['method'] ?? \App\Libraries\DemandProjection::METHOD) ?></p>
-            </div>
-        </div>
-    </div>
+        <?php if ($tab === 'projection' && isset($orders)): ?><?= view('admin/_trend_projection', ['projection' => $projection, 'orders' => $orders, 'projScope' => $projScope, 'projSuppliers' => $projSuppliers, 'realSalesNote' => $realSalesNote, 'itemPicker' => $itemPicker, 'part' => 'panel']) ?><?php endif; ?>
     </section>
 
     <section class="ta-panel" data-panel="daily"<?= $tab === 'daily' ? '' : ' hidden' ?>>
@@ -1145,7 +1117,12 @@ foreach ($products as $p) {
         if (!search) return; // not on the Suppliers tab (no Year / Item filters there)
         const options = [...document.querySelectorAll('#taItemOptions option')];
         const original = search.value;
+        const supplier = search.form.querySelector('select[name="supplier"]'); // Projection tab: an item OR a supplier
+        if (supplier) {
+            supplier.addEventListener('change', () => { hidden.value = ''; search.value = ''; search.form.submit(); });
+        }
         search.addEventListener('change', () => {
+            if (supplier) supplier.value = '';
             const text = search.value.trim();
             if (text === '' || text === 'All items') {
                 hidden.value = '';
@@ -1369,11 +1346,11 @@ foreach ($products as $p) {
 
     initCountUp('.ta-card [data-count]');
 
-    // ---- Projection tab: expected items sold per month next year (plain averages of past years) ------------
+    // ---- Projection tab: expected items sold per month, next 12 months (plain averages of past years) ------------
     (function () {
         const canvas = document.getElementById('projectionChart');
         if (!canvas || canvas.closest('[hidden]')) return;
-        const proj = <?= json_encode($projection ?? null) ?>;
+        const proj = <?= json_encode($projection ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
         new Chart(canvas, {
             type: 'line',
             data: {
@@ -1382,7 +1359,7 @@ foreach ($products as $p) {
                     { label: 'Lowest of past years', data: proj.min, borderWidth: 0, pointRadius: 0, fill: false, order: 4 },
                     { label: 'Range of past years (lowest to highest)', data: proj.max, borderWidth: 0, pointRadius: 0, backgroundColor: 'rgba(113, 170, 96, 0.22)', fill: '-1', order: 3 },
                     { label: proj.seriesName, data: proj.projection, borderColor: '#2F5A27', borderDash: [6, 5], borderWidth: 2.5, backgroundColor: '#2F5A27', pointRadius: 3, tension: 0.2, order: 1 },
-                    { label: proj.currentYear + ' actual', data: proj.actual, borderColor: '#b9791f', backgroundColor: '#b9791f', borderWidth: 2.5, pointRadius: 3, tension: 0.2, spanGaps: false, order: 2 }
+                    { label: proj.lastYearName, data: proj.lastYear, borderColor: '#b9791f', backgroundColor: '#b9791f', borderWidth: 2.5, pointRadius: 3, tension: 0.2, spanGaps: false, order: 2 }
                 ]
             },
             options: {

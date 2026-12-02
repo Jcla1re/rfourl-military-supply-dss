@@ -955,6 +955,21 @@ $tabs = [
                             'σd = how much daily sales go up and down, Z = safety factor',
                         ]) ?></p>
                     </div>
+                    <?php // Real sales (B5): which sales the Projection tab and its order suggestions use (App\Libraries\RealSales). ?>
+                    <div class="set-card">
+                        <h5 class="fw-bold mb-3">Real sales for the projection</h5>
+                        <div class="set-field mb-3">
+                            <label for="salesHistoryEnd">Official history ends</label>
+                            <input id="salesHistoryEnd" name="sales_history_end" type="date" max="<?= esc(\App\Libraries\RealSales::today(), 'attr') ?>" value="<?= esc($realSales['end'] ?? '', 'attr') ?>">
+                            <small class="text-muted">The last day of the imported sales history. Sales after it are treated as test sales and left out of the projection, until real use starts. Leave empty to use every sale.</small>
+                        </div>
+                        <div class="set-field mb-3">
+                            <label for="realUseStart">Real use starts</label>
+                            <input id="realUseStart" name="real_use_start" type="date" max="<?= esc(\App\Libraries\RealSales::today(), 'attr') ?>" value="<?= esc($realSales['start'] ?? '', 'attr') ?>">
+                            <small class="text-muted">The first day the POS is used for real sales (after the history ends). Sales from this day on count again. The months in between are left out, not counted as 0 sold.</small>
+                        </div>
+                        <p class="small text-muted mb-0">Used by Sales &amp; Demand Trends › Projection only. Reorder points, Order Qty and the other reports still use every sale.</p>
+                    </div>
                 </div>
                 <div class="text-end mt-3"><button type="submit" class="btn btn-success">Save Parameters</button></div>
             </form>

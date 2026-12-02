@@ -41,7 +41,7 @@ trait TrendFixture
         $this->db->connID->createFunction('MONTH', static fn ($d) => $d === null ? null : (int) substr((string) $d, 5, 2), 1);
 
         $forge = \Config\Database::forge();
-        foreach (['users', 'notifications', 'products', 'sales_transaction', 'sales_item', 'pdss_computation', 'cluster_segments'] as $t) {
+        foreach (['users', 'notifications', 'products', 'sales_transaction', 'sales_item', 'pdss_computation', 'cluster_segments', 'suppliers', 'stock_order', 'so_item', 'reorder_alert', 'dss_parameters', 'app_settings'] as $t) {
             $forge->dropTable($t, true);
         }
         $make = static function (string $name, array $fields, string $key) use ($forge) {
@@ -56,7 +56,10 @@ trait TrendFixture
             'is_read' => ['type' => 'INTEGER', 'default' => 0]], 'notification_id');
         $make('products', ['item_id' => ['type' => 'VARCHAR', 'constraint' => 15], 'item_name' => ['type' => 'VARCHAR', 'constraint' => 100], 'category' => ['type' => 'VARCHAR', 'constraint' => 50, 'null' => true],
             'size' => ['type' => 'VARCHAR', 'constraint' => 20, 'null' => true], 'product_code' => ['type' => 'VARCHAR', 'constraint' => 20, 'null' => true], 'unit_cost' => ['type' => 'REAL', 'default' => 0],
-            'is_active' => ['type' => 'INTEGER', 'default' => 1]], 'item_id');
+            'is_active' => ['type' => 'INTEGER', 'default' => 1],
+            // What the Projection section's order suggestions read (B5).
+            'supplier_id' => ['type' => 'VARCHAR', 'constraint' => 10, 'null' => true], 'supplier_min_qty' => ['type' => 'INTEGER', 'null' => true], 'current_stock' => ['type' => 'INTEGER', 'default' => 0],
+            'manual_rop_warning' => ['type' => 'INTEGER', 'null' => true], 'rop_source' => ['type' => 'VARCHAR', 'constraint' => 10, 'null' => true]], 'item_id');
         $make('sales_transaction', ['sales_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'sale_date' => ['type' => 'DATETIME'], 'total_amount' => ['type' => 'REAL', 'default' => 0]] + \Tests\Support\SalesVoidColumns::FIELDS, 'sales_id');
         $make('sales_item', ['sales_item_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'sales_id' => ['type' => 'INTEGER'], 'item_id' => ['type' => 'VARCHAR', 'constraint' => 15],
             'quantity_sold' => ['type' => 'INTEGER'], 'selling_price' => ['type' => 'REAL'], 'unit_cost' => ['type' => 'REAL', 'null' => true]], 'sales_item_id');
@@ -66,6 +69,15 @@ trait TrendFixture
             'triggered_by' => ['type' => 'VARCHAR', 'constraint' => 20, 'null' => true]], 'computation_id');
         $make('cluster_segments', ['item_id' => ['type' => 'VARCHAR', 'constraint' => 15], 'cluster_label' => ['type' => 'INTEGER', 'default' => 0], 'cluster_name' => ['type' => 'VARCHAR', 'constraint' => 30],
             'abc_class' => ['type' => 'VARCHAR', 'constraint' => 1, 'null' => true], 'service_level' => ['type' => 'REAL', 'null' => true], 'z_score' => ['type' => 'REAL', 'null' => true]], 'item_id');
+
+        // The Projection section's order suggestions (B5): suppliers, open orders, alerts, DSS settings, real-sales settings.
+        $str = ['type' => 'VARCHAR', 'constraint' => 100, 'null' => true];
+        $make('suppliers', ['supplier_id' => ['type' => 'VARCHAR', 'constraint' => 10], 'company_name' => $str, 'lead_time_days' => ['type' => 'INTEGER', 'null' => true], 'is_sample' => ['type' => 'INTEGER', 'default' => 0], 'is_active' => ['type' => 'INTEGER', 'default' => 1]], 'supplier_id');
+        $make('stock_order', ['so_id' => ['type' => 'VARCHAR', 'constraint' => 15], 'supplier_id' => $str, 'status' => $str, 'po_number' => $str, 'order_date' => ['type' => 'DATETIME', 'null' => true], 'expected_delivery_date' => ['type' => 'DATETIME', 'null' => true]], 'so_id');
+        $make('so_item', ['so_item_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'so_id' => $str, 'item_id' => $str, 'order_quantity' => ['type' => 'INTEGER', 'null' => true], 'shipped_quantity' => ['type' => 'INTEGER', 'null' => true], 'unit_price' => ['type' => 'REAL', 'default' => 0]], 'so_item_id');
+        $make('reorder_alert', ['alert_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'item_id' => $str, 'computation_id' => ['type' => 'INTEGER', 'null' => true], 'so_id' => $str, 'alert_timestamp' => ['type' => 'DATETIME', 'null' => true], 'recommended_eoq' => ['type' => 'INTEGER', 'null' => true], 'status' => $str, 'hidden_until_recovered' => ['type' => 'INTEGER', 'default' => 0]], 'alert_id');
+        $make('dss_parameters', ['id' => ['type' => 'INTEGER', 'auto_increment' => true], 'minimum_order_qty' => ['type' => 'INTEGER', 'default' => 10]], 'id');
+        $make('app_settings', ['setting_key' => ['type' => 'VARCHAR', 'constraint' => 100], 'setting_value' => ['type' => 'TEXT', 'null' => true], 'updated_by' => ['type' => 'INTEGER', 'null' => true], 'updated_at' => ['type' => 'DATETIME', 'null' => true]], 'setting_key');
 
         $this->db->table('users')->insert(['username' => 'owner1', 'full_name' => 'Owner', 'role' => 'Admin', 'is_active' => 1, 'password_hash' => 'x']);
 
@@ -125,7 +137,7 @@ trait TrendFixture
 
     protected function dropTrendFixture(): void
     {
-        foreach (['users', 'notifications', 'products', 'sales_transaction', 'sales_item', 'pdss_computation', 'cluster_segments'] as $t) {
+        foreach (['users', 'notifications', 'products', 'sales_transaction', 'sales_item', 'pdss_computation', 'cluster_segments', 'suppliers', 'stock_order', 'so_item', 'reorder_alert', 'dss_parameters', 'app_settings'] as $t) {
             \Config\Database::forge()->dropTable($t, true);
         }
         $this->db->setPrefix($this->trendOriginalPrefix);

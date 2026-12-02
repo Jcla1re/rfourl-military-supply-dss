@@ -4,12 +4,16 @@ namespace App\Controllers\Admin;
 
 use App\Controllers\BaseController;
 use App\Libraries\DemandProjection;
+use App\Libraries\OrderSuggestion;
+use App\Libraries\RealSales;
+use App\Libraries\SupplierTrend;
 use App\Libraries\TrendReport;
 use App\Models\ClusterSegmentModel;
 use App\Models\PdssComputationModel;
 use App\Models\ProductModel;
 use App\Models\SalesItemModel;
 use App\Models\SalesTransactionModel;
+use CodeIgniter\I18n\Time;
 
 class TrendAnalysisController extends BaseController
 {
@@ -29,7 +33,8 @@ class TrendAnalysisController extends BaseController
     private function buildData(): array
     {
         $year = (int) ($this->request->getGet('year') ?? date('Y'));
-        $itemId = $this->request->getGet('item') ?: null;
+        $itemId = $this->request->getGet('item');
+        $itemId = is_string($itemId) && $itemId !== '' ? $itemId : null; // ?item[]=x is not an item (no 500)
 
         $monthTotals = $this->monthlyTotals($year, $itemId);
         $monthTotalsPrev = $this->monthlyTotals($year - 1, $itemId);
@@ -47,10 +52,7 @@ class TrendAnalysisController extends BaseController
 
         // Active products plus anything that has sales history, so older items stay searchable
         // (any receipt, voided or not: this only decides which items can be picked).
-        $products = $this->productModel
-            ->where('is_active', 1)
-            ->orWhere('item_id IN (SELECT DISTINCT item_id FROM sales_item)', null, false)
-            ->orderBy('item_name', 'ASC')->findAll();
+        $products = $this->pickerProducts();
 
         $computations = [];
         foreach ($this->pdssComputationModel->latestPerItem() as $c) {
@@ -210,22 +212,7 @@ class TrendAnalysisController extends BaseController
         $topSellers = $this->salesItemModel->topSellers(5);
         $maxUnits = $topSellers ? max(array_column($topSellers, 'units_sold')) : 1;
 
-        // Projection tab / PDF section: next year's expected items sold per month (plain averages of past years).
-        $projectionLabel = null;
-        foreach ($products as $p) {
-            if ($itemId && $p['item_id'] === $itemId) {
-                $size            = trim((string) ($p['size'] ?? ''));
-                $projectionLabel = $p['item_name'] . ($size !== '' ? " ({$size})" : '');
-            }
-        }
-        $projection = DemandProjection::build(
-            $itemId,
-            $itemId && isset($computations[$itemId]) ? (float) $computations[$itemId]['safety_stock'] : null,
-            $projectionLabel
-        );
-
         $data = [
-            'projection' => $projection,
             'title' => 'Sales & Demand Trends',
             'active' => 'trend_analysis',
             'years' => $this->yearsWithSales(),
@@ -279,6 +266,9 @@ class TrendAnalysisController extends BaseController
         if ($this->request->getGet('tab') === 'suppliers') { // Suppliers tab (B4)
             $data['supplierTrend'] = \App\Libraries\SupplierTrend::build(\App\Libraries\SupplierTrend::params($this->request->getGet()));
         }
+        if ($this->request->getGet('tab') === 'projection') { // Projection tab (B5)
+            $data += $this->projectionData($data['products']);
+        }
 
         return view('admin/trend_analysis', $data);
     }
@@ -308,10 +298,122 @@ class TrendAnalysisController extends BaseController
             ->setBody($dompdf->output());
     }
 
+    /**
+     * Projection tab CSV (B5): one row per active size of the scope with its order suggestion.
+     * sales-demand-trends-projection-<all|supplier-id|item-id>-<YYYY-MM-DD>.csv
+     */
+    public function projectionCsv()
+    {
+        $scope  = $this->projectionScope($this->pickerProducts(), $this->projectionSupplierOptions());
+        $orders = OrderSuggestion::build($scope, RealSales::today());
+        $slug   = match ($scope['type']) {
+            'all'   => 'all',
+            'none'  => 'none',
+            default => preg_replace('/[^A-Za-z0-9_-]/', '', (string) $scope['id']),
+        };
+
+        return $this->response
+            ->setHeader('Content-Type', 'text/csv; charset=utf-8')
+            ->setHeader('Content-Disposition', 'attachment; filename="sales-demand-trends-projection-' . $slug . '-' . $orders['today'] . '.csv"')
+            ->setBody(OrderSuggestion::csv($orders));
+    }
+
+    // ------------------------------------------------------------------ Projection tab (B5)
+
+    /**
+     * The Projection tab's data (also the PDF's projection section): the scope (all items, one item, or one
+     * supplier), the 12-month projection, the order suggestions, the supplier options and the real-sales note.
+     */
+    private function projectionData(array $products): array
+    {
+        $options = $this->projectionSupplierOptions();
+        $scope   = $this->projectionScope($products, $options);
+        $today   = RealSales::today(); // the app timezone (Asia/Manila)
+
+        return [
+            'projection'    => DemandProjection::build($scope, $today),
+            'orders'        => OrderSuggestion::build($scope, $today),
+            'projScope'     => $scope,
+            'projSuppliers' => $options,
+            'realSalesNote' => RealSales::note(),
+        ];
+    }
+
+    /**
+     * Item OR supplier (the item wins when both are sent); anything unknown is All items. The item must be one the
+     * picker offers; the supplier must be one of projectionSupplierOptions().
+     *
+     * @return array{type: string, id: string|null, label: string}
+     */
+    private function projectionScope(array $products, array $supplierOptions): array
+    {
+        $item = $this->request->getGet('item');
+        $sup  = $this->request->getGet('supplier');
+        if (is_string($item) && $item !== '') {
+            foreach ($products as $p) {
+                if ((string) $p['item_id'] === $item) {
+                    $size = trim((string) ($p['size'] ?? ''));
+
+                    return ['type' => 'item', 'id' => $item, 'label' => $p['item_name'] . ($size !== '' ? " ({$size})" : '')];
+                }
+            }
+        }
+        if (is_string($sup) && isset($supplierOptions[$sup])) {
+            return ['type' => $sup === DemandProjection::NONE ? 'none' : 'supplier', 'id' => $sup, 'label' => $supplierOptions[$sup]];
+        }
+
+        return ['type' => 'all', 'id' => null, 'label' => 'All items'];
+    }
+
+    /**
+     * Suppliers that are the main supplier of at least one active size (id => label, by name), plus "No main
+     * supplier" when an active size has none (or one that no longer exists).
+     *
+     * @return array<string, string>
+     */
+    private function projectionSupplierOptions(): array
+    {
+        $rows = db_connect()->table('products p')
+            ->select('p.supplier_id, s.supplier_id AS found, s.company_name, s.is_sample, s.is_active')
+            ->join('suppliers s', 's.supplier_id = p.supplier_id', 'left')
+            ->where('p.is_active', 1)
+            ->groupBy('p.supplier_id, s.supplier_id, s.company_name, s.is_sample, s.is_active')
+            ->get()->getResultArray();
+
+        $options = [];
+        $none    = false;
+        foreach ($rows as $r) {
+            if ($r['found'] === null) {
+                $none = true;
+
+                continue;
+            }
+            $options[(string) $r['found']] = SupplierTrend::supplierLabel([
+                'name' => (string) ($r['company_name'] ?? $r['found']), 'sample' => (int) $r['is_sample'] === 1, 'archived' => (int) $r['is_active'] === 0,
+            ]);
+        }
+        natcasesort($options);
+        if ($none) {
+            $options[DemandProjection::NONE] = SupplierTrend::NONE_NAME;
+        }
+
+        return $options;
+    }
+
+    /** The items the pickers offer: active ones plus any with sales history, so older items stay searchable. */
+    private function pickerProducts(): array
+    {
+        return $this->productModel
+            ->where('is_active', 1)
+            ->orWhere('item_id IN (SELECT DISTINCT item_id FROM sales_item)', null, false)
+            ->orderBy('item_name', 'ASC')->findAll();
+    }
+
     /** buildData() plus the few extras only the report needs (nothing the page shows is recomputed differently). */
     private function reportData(): array
     {
         $data   = $this->buildData();
+        $data  += $this->projectionData($data['products']);
         $itemId = $data['selectedItem'];
         $db     = db_connect();
 
