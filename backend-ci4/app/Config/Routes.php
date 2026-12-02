@@ -87,6 +87,22 @@ $routes->group('admin', ['namespace' => 'App\Controllers\Admin', 'filter' => 'ro
     $routes->get('reports/pdf', 'ReportsController::pdf');
     $routes->get('reports/csv', 'ReportsController::csv');
 
+    // Auditing (B3): Stock Card, Stock Count, Cash Count
+    $routes->get('auditing', 'AuditingController::index');
+    $routes->get('auditing/card/pdf', 'AuditingController::cardPdf');
+    $routes->get('auditing/card/csv', 'AuditingController::cardCsv');
+    $routes->post('auditing/count/start', 'AuditingController::startCount');
+    $routes->get('auditing/count/(:num)', 'AuditingController::showCount/$1');
+    $routes->get('auditing/count/(:num)/review', 'AuditingController::reviewCount/$1');
+    $routes->post('auditing/count/(:num)/save', 'AuditingController::saveCount/$1');
+    $routes->post('auditing/count/(:num)/reasons', 'AuditingController::sendReasons/$1');
+    $routes->post('auditing/count/(:num)/reason', 'AuditingController::saveReason/$1');   // auto-save of one reason (JSON)
+    $routes->post('auditing/count/(:num)/cancel', 'AuditingController::cancelCount/$1');
+    $routes->post('auditing/count/(:num)/approve', 'AuditingController::approveCount/$1');
+    $routes->post('auditing/count/(:num)/reject', 'AuditingController::rejectCount/$1');
+    $routes->post('auditing/cash', 'AuditingController::saveCash');
+    $routes->post('auditing/settings', 'AuditingController::saveSettings');
+
     $routes->get('settings', 'SettingsController::index');
     $routes->post('settings/dss-parameters', 'SettingsController::updateDssParameters');
     $routes->post('settings/run-engine', 'SettingsController::runEngine');
@@ -127,6 +143,21 @@ $routes->group('staff', ['namespace' => 'App\Controllers\Staff', 'filter' => 'ro
     $routes->get('log-transaction/(:segment)', 'LogTransactionController::form/$1');
     $routes->post('log-transaction/store', 'LogTransactionController::store');
     $routes->post('log-transaction/restock-confirm/(:segment)', 'LogTransactionController::confirmRestock/$1');
+
+    // Auditing (B3), opened from the Log Transaction options; no approve / reject for staff
+    $routes->get('auditing/stock-card', 'AuditingController::stockCard');
+    $routes->get('auditing/card/pdf', 'AuditingController::cardPdf');
+    $routes->get('auditing/card/csv', 'AuditingController::cardCsv');
+    $routes->get('auditing/stock-count', 'AuditingController::stockCount');
+    $routes->post('auditing/count/start', 'AuditingController::startCount');
+    $routes->get('auditing/count/(:num)', 'AuditingController::showCount/$1');
+    $routes->get('auditing/count/(:num)/review', 'AuditingController::reviewCount/$1');
+    $routes->post('auditing/count/(:num)/save', 'AuditingController::saveCount/$1');
+    $routes->post('auditing/count/(:num)/reasons', 'AuditingController::sendReasons/$1');
+    $routes->post('auditing/count/(:num)/reason', 'AuditingController::saveReason/$1');   // auto-save of one reason (JSON)
+    $routes->post('auditing/count/(:num)/cancel', 'AuditingController::cancelCount/$1');
+    $routes->get('auditing/cash-count', 'AuditingController::cashCount');
+    $routes->post('auditing/cash', 'AuditingController::saveCash');
     $routes->get('orders/(:segment)/document/(:segment)', 'OrderDocumentsController::show/$1/$2');
 
     $routes->get('sales', 'SalesController::index');

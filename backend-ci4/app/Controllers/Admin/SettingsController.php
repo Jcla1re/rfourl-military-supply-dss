@@ -802,6 +802,8 @@ class SettingsController extends BaseController
         $hasHistory = $db->table('sales_transaction')->where('user_id', $userId)->countAllResults() > 0
             || $db->table('stock_order')->where('user_id', $userId)->countAllResults() > 0
             || $db->table('inventory_log')->where('user_id', $userId)->countAllResults() > 0
+            || ($db->tableExists('stock_count') && $db->table('stock_count')->where('counted_by', $userId)->countAllResults() > 0)
+            || ($db->tableExists('cash_count') && $db->table('cash_count')->where('counted_by', $userId)->countAllResults() > 0)
             || $db->table('notifications')->where('recipient_id', $userId)->countAllResults() > 0;
 
         if ($hasHistory) {

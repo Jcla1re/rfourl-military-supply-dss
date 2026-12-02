@@ -718,6 +718,10 @@ class DssSeedDemoDataset extends BaseCommand
             $this->db->query($t === 'notifications' ? "DELETE FROM notifications WHERE category IN ({$in})" : "DELETE FROM `{$t}`");
             CLI::write(sprintf('  deleted %-20s %d rows', $t, $this->db->affectedRows()));
         }
+        // The Auditing tables (stock counts, cash counts) point at the products and sales being replaced.
+        foreach (\App\Libraries\AuditTables::clear($this->db) as $t => $n) {
+            CLI::write(sprintf('  deleted %-20s %d rows', $t, $n));
+        }
     }
 
     private function insertProducts(array $d): void
@@ -874,6 +878,7 @@ class DssSeedDemoDataset extends BaseCommand
         foreach (array_keys(self::TRIGGERS) as $name) {
             $this->db->query("DROP TRIGGER IF EXISTS {$name}");
         }
+        \App\Libraries\AuditTables::dropTriggers($this->db); // the Auditing tables' triggers too (restored with them)
         CLI::write('  inventory_log triggers dropped (it is append-only, so it cannot be cleared with them).');
     }
 
@@ -884,6 +889,7 @@ class DssSeedDemoDataset extends BaseCommand
             $this->db->query("DROP TRIGGER IF EXISTS {$name}");
             $this->db->query("CREATE TRIGGER {$name} BEFORE {$event} ON inventory_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'inventory_log is append-only: {$text}'");
         }
+        \App\Libraries\AuditTables::createTriggers($this->db);
     }
 
     private function ensureTriggers(bool $quiet): void

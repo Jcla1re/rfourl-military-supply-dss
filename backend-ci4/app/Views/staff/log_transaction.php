@@ -34,13 +34,26 @@
     <div class="lt-types">
         <?php
         $icons = ['restock' => 'bi-box-arrow-in-down', 'return' => 'bi-arrow-90deg-left', 'damaged' => 'bi-exclamation-triangle', 'adjustment' => 'bi-sliders'];
-        $subs  = ['restock' => 'Supplier delivery arrived', 'return' => 'Item returned after inspection', 'damaged' => 'Remove from inventory', 'adjustment' => 'Correct after physical audit'];
+        $subs  = ['restock' => 'Supplier delivery arrived', 'return' => 'Item returned after inspection', 'damaged' => 'Remove from inventory', 'adjustment' => 'Fix one item when you already know why (e.g. found 2 extra).'];
+        // Auditing (B3): opened from here; staff have no sidebar link for it.
+        $audit = [
+            ['url' => 'staff/auditing/stock-count', 'id' => 'ltStockCount', 'icon' => 'bi-clipboard-check', 'name' => 'Stock count', 'sub' => 'Check many items against the shelf. The owner approves the differences.'],
+            ['url' => 'staff/auditing/cash-count', 'id' => 'ltCashCount', 'icon' => 'bi-cash-stack', 'name' => 'End-of-day cash count', 'sub' => 'Count the drawer before closing.'],
+            ['url' => 'staff/auditing/stock-card', 'id' => 'ltStockCard', 'icon' => 'bi-journal-text', 'name' => 'Stock card', 'sub' => "See an item's in-and-out history."],
+        ];
         ?>
         <?php foreach ($types as $key => $t): ?>
             <a href="<?= site_url('staff/log-transaction/' . $key) ?>" class="lt-type-card">
                 <div class="icon"><i class="bi <?= esc($icons[$key] ?? 'bi-clipboard') ?>"></i></div>
                 <div class="name"><?= esc($t['label']) ?></div>
                 <div class="sub"><?= esc($subs[$key] ?? '') ?></div>
+            </a>
+        <?php endforeach; ?>
+        <?php foreach ($audit as $a): ?>
+            <a href="<?= site_url($a['url']) ?>" class="lt-type-card" id="<?= esc($a['id'], 'attr') ?>">
+                <div class="icon"><i class="bi <?= esc($a['icon']) ?>"></i></div>
+                <div class="name"><?= esc($a['name']) ?></div>
+                <div class="sub"><?= esc($a['sub']) ?></div>
             </a>
         <?php endforeach; ?>
     </div>

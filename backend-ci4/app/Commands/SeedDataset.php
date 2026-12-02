@@ -16,12 +16,15 @@ use CodeIgniter\Database\BaseConnection;
  *   php spark dss:seed-dataset                dry run (default): checks the files and the database,
  *                                             prints what would be deleted and inserted, writes nothing
  *   php spark dss:seed-dataset --commit       does it
+ *   On a server with CI_ENVIRONMENT = production, --commit is refused unless --i-know-this-is-live is also
+ *   given (then every other protection still applies: the 24-hour backup, the data totals, the ml-service).
  *   options: --dir <folder>          where the CSVs are (default data-cleaning/final)
  *            --stock-file <csv>      Product_ID, Size, Current_Stock: a real stock count that replaces the
  *                                    demo opening stock (products not listed get 0)
  *            --cost-file <csv>       Product_ID, Size, Unit_Cost: real costs that replace the 60% estimate
  *            --user <user_id>        the sale user (default: the first active Admin = the owner)
  *            --db <name>             run it against another database (a rehearsal copy), not the one in .env
+ *            --i-know-this-is-live   needed with --commit when CI_ENVIRONMENT = production
  *
  * What --commit does, in order:
  *   1. drops the inventory_log triggers (it is append-only, so it cannot be cleared otherwise)
@@ -40,7 +43,7 @@ class SeedDataset extends BaseCommand
     protected $group       = 'DSS';
     protected $name        = 'dss:seed-dataset';
     protected $description = 'Replaces the seeded products and sales with the cleaned 2021-2026 dataset (dry run unless --commit).';
-    protected $usage       = 'dss:seed-dataset [--commit] [--dir folder] [--stock-file csv] [--cost-file csv] [--user id] [--db name]';
+    protected $usage       = 'dss:seed-dataset [--commit [--i-know-this-is-live]] [--dir folder] [--stock-file csv] [--cost-file csv] [--user id] [--db name]';
 
     /** What the cleaned dataset must add up to (from the data owner). */
     private const EXPECT = [
@@ -74,14 +77,58 @@ class SeedDataset extends BaseCommand
     private ?string $dbOption = null;
     private bool $isLive     = true;
 
+    /** Tests only: the environment the production guard sees (null = the real ENVIRONMENT). */
+    public static ?string $environmentForTests = null;
+
+    public const LIVE_FLAG = 'i-know-this-is-live';
+
+    /**
+     * --commit on a production server replaces the live products, sales, stock log, stock counts and cash
+     * counts. It is refused there unless --i-know-this-is-live is also given. Nothing is opened or
+     * changed before this check. Returns the refusal, or null to go on.
+     */
+    public static function productionRefusal(string $environment, bool $commit, bool $liveFlag, string $database): ?string
+    {
+        if (! $commit || $environment !== 'production' || $liveFlag) {
+            return null;
+        }
+
+        return 'Refused: CI_ENVIRONMENT is production. --commit would replace the products, sales, stock log, '
+            . 'stock counts and cash counts in "' . $database . '". Nothing was changed. If you really mean to rebuild '
+            . 'this database, run it again with --commit --' . self::LIVE_FLAG . ' (the 24-hour backup, data totals '
+            . 'and ml-service checks still apply).';
+    }
+
+    /** An option given on the command line, or through command() (which passes options in $params). */
+    private static function option(array $params, string $name)
+    {
+        if (array_key_exists($name, $params)) {
+            return $params[$name] ?? true;
+        }
+
+        return CLI::getOption($name);
+    }
+
     public function run(array $params)
     {
+        $refusal = self::productionRefusal(
+            self::$environmentForTests ?? ENVIRONMENT,
+            (bool) self::option($params, 'commit'),
+            (bool) self::option($params, self::LIVE_FLAG),
+            (string) (self::option($params, 'db') ?: config('Database')->default['database'])
+        );
+        if ($refusal !== null) {
+            CLI::error($refusal);
+
+            return EXIT_ERROR;
+        }
+
         $this->dbOption = CLI::getOption('db') ?: null;
         $this->db       = $this->connect($this->dbOption);
         $this->isLive   = $this->dbOption === null || $this->dbOption === (string) config('Database')->default['database'];
 
-        $commit = (bool) CLI::getOption('commit');
-        $dir    = rtrim((string) (CLI::getOption('dir') ?: ROOTPATH . '../data-cleaning/final'), '/\\');
+        $commit = (bool) self::option($params, 'commit');
+        $dir    = rtrim((string) (self::option($params, 'dir') ?: ROOTPATH . '../data-cleaning/final'), '/\\');
 
         if (! $this->isLive) {
             // A rehearsal copy: everything in this process (models, dss:run, migrations) must use it.
@@ -694,6 +741,10 @@ class SeedDataset extends BaseCommand
             $this->db->query($t === 'notifications' ? "DELETE FROM notifications WHERE category IN ({$in})" : "DELETE FROM `{$t}`");
             CLI::write(sprintf('  deleted %-20s %d rows', $t, $this->db->affectedRows()));
         }
+        // The Auditing tables (stock counts, cash counts) point at the products and sales being replaced.
+        foreach (\App\Libraries\AuditTables::clear($this->db) as $t => $n) {
+            CLI::write(sprintf('  deleted %-20s %d rows', $t, $n));
+        }
     }
 
     private function insertProducts(array $d): void
@@ -838,6 +889,7 @@ class SeedDataset extends BaseCommand
         foreach (array_keys(self::TRIGGERS) as $name) {
             $this->db->query("DROP TRIGGER IF EXISTS {$name}");
         }
+        \App\Libraries\AuditTables::dropTriggers($this->db); // the Auditing tables' triggers too (restored with them)
         CLI::write('  inventory_log triggers dropped (it is append-only, so it cannot be cleared with them).');
     }
 
@@ -848,6 +900,7 @@ class SeedDataset extends BaseCommand
             $this->db->query("DROP TRIGGER IF EXISTS {$name}");
             $this->db->query("CREATE TRIGGER {$name} BEFORE {$event} ON inventory_log FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'inventory_log is append-only: {$text}'");
         }
+        \App\Libraries\AuditTables::createTriggers($this->db);
     }
 
     private function ensureTriggers(bool $quiet): void

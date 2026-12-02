@@ -70,6 +70,17 @@ flask run --port 5001
 Set the Flask microservice URL in the CI4 `.env` (e.g. `ML_SERVICE_URL=http://localhost:5001`)
 so the PHP controller knows where to POST clustering requests.
 
+### Writing migrations: table collation
+The core tables (`products`, `users`, `inventory_log`, `sales_transaction`, `stock_order`, …) are
+`utf8mb4_unicode_ci`, but `Config\Database::$DBCollat` is `utf8mb4_general_ci`, and CodeIgniter adds that to every
+`createTable()` that doesn't name one. **A new table that is joined to a core table on a text column (e.g.
+`item_id`) must be created as `utf8mb4_unicode_ci`**, or MariaDB/MySQL fails with "Illegal mix of collations"
+(the SQLite tests can't see this). Do it like `CreateReorderNotices`, `CreateSupplierPrices` or `CreateStockCount`:
+```php
+$attributes = $this->db->getPlatform() === 'MySQLi' ? ['ENGINE' => 'InnoDB', 'DEFAULT CHARSET' => 'utf8mb4', 'COLLATE' => 'utf8mb4_unicode_ci'] : [];
+$this->forge->createTable('my_table', false, $attributes);
+```
+
 ## Rebuild the database
 
 Replaces the products and sales with the cleaned 2021-2026 dataset in `data-cleaning/final/`
@@ -92,8 +103,12 @@ preferences, app settings and the security log are kept.
    php spark dss:seed-dataset            # dry run: checks the files and the database, writes nothing
    php spark dss:seed-dataset --commit   # does it
    ```
-   `--commit` clears the old products, sales, stock orders, alerts, computations, clusters, snapshots, inventory log
-   and the stock/reorder/order notifications; loads 890 products and 732 receipts in one transaction (and rolls back if
+   On a server with `CI_ENVIRONMENT = production` (the live site **and** the demo), `--commit` is refused unless
+   `--i-know-this-is-live` is added too: `php spark dss:seed-dataset --commit --i-know-this-is-live`. That flag only
+   gets past this question; the 24-hour backup, the data totals and the ml-service check still apply. On a
+   development copy nothing changes.
+   `--commit` clears the old products, sales, stock orders, alerts, computations, clusters, snapshots, inventory log,
+   the stock counts and cash counts (Auditing) and the stock/reorder/order notifications; loads 890 products and 732 receipts in one transaction (and rolls back if
    any check fails); then runs `dss:run`, sets a demo opening stock, and runs `dss:run` again so statuses and
    reorder alerts match. The `inventory_log` is append-only, so its two triggers are dropped for the load and put back
    afterwards (always, even if the load fails).

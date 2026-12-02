@@ -246,12 +246,24 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
 
     public function testTheMonthlyTableHasBlankFutureMonthsAndDashesWhenLastYearIsZero(): void
     {
-        $year = (int) date('Y');
-        $rows = $this->pdf()['data']['report']['monthly']['rows'];
+        $year  = (int) date('Y');
+        $month = (int) date('n');
 
-        $this->assertSame('', $rows[11]['this'], 'December has not happened: blank, not 0');
-        $this->assertSame('', $rows[11]['diff']);
-        $this->assertSame('', $rows[11]['pct']);
+        // This year: the months so far (the current one too) have numbers; the months after it are blank,
+        // not 0. In December there is no month after it, so the next check covers the blank rows every day.
+        $rows = $this->pdf('?year=' . $year)['data']['report']['monthly']['rows'];
+        foreach ($rows as $i => $row) {
+            if ($i + 1 <= $month) {
+                $this->assertMatchesRegularExpression('/^\d[\d,]*$/', $row['this'], "{$row['month']} has happened: a number.");
+            } else {
+                $this->assertSame(['', '', ''], [$row['this'], $row['diff'], $row['pct']], "{$row['month']} has not happened: blank, not 0.");
+            }
+        }
+
+        // Next year: no month has happened, so every row is blank (December included), whatever today is.
+        foreach ($this->pdf('?year=' . ($year + 1))['data']['report']['monthly']['rows'] as $row) {
+            $this->assertSame(['', '', ''], [$row['this'], $row['diff'], $row['pct']], "{$row['month']} " . ($year + 1) . ' has not happened: blank, not 0.');
+        }
 
         // A past year whose previous year has no sales: "–" for % change.
         $past = $this->pdf('?year=' . ($year - 1))['data']['report']['monthly']['rows'];
