@@ -408,10 +408,10 @@ final class ProcurementOptimizationTest extends CIUnitTestCase
         $this->assertTrue($ordering < $link && $link < $system, 'Procurement Report sits under ORDERING.');
         $this->assertStringContainsString('Procurement Report', $x->query('//a[contains(@class,"nav-link") and contains(@class,"active")]')->item(0)->textContent);
 
-        // Reorder Alerts keeps its button
+        // Reorder Alerts has no button of its own: the sidebar link opens the report
         $alerts = $this->owner('admin/reorder-alerts');
-        $this->assertStringContainsString('href="' . site_url('admin/procurement-report') . '"', $alerts);
-        $this->assertStringContainsString('ra-report-btn', $alerts, 'The button on Reorder Alerts stays.');
+        $this->assertStringContainsString('href="' . site_url('admin/procurement-report') . '" class="nav-link', $alerts);
+        $this->assertStringNotContainsString('ra-report-btn', $alerts, 'No Procurement Report button on Reorder Alerts.');
     }
 
     public function testTheComparisonTabShowsTheFourCards(): void

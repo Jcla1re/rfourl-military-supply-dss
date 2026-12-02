@@ -3,20 +3,19 @@
    Clear all, same as Inventory's), .stat-pill, .underline-tabs, .pill-tabs, .status-pill,
    .stock-bar and the outlined-button hovers. */
 
-/* ---- Top row: headline pill + "Reorder levels calculated", Ordering Report on the right ---- */
+/* ---- Top row: headline pill + "Reorder levels calculated" ---- */
 /* Layout follows the content width (sidebar open or collapsed), not the window. */
 .ra-page { container-type: inline-size; container-name: ra; }
 
 .ra-top {
     display: flex;
-    align-items: flex-start; /* Ordering Report stays top right when the left side wraps */
+    align-items: flex-start; /* top-aligned when the left side wraps */
     justify-content: space-between;
     gap: 12px 16px;
 }
 .ra-top-left { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; }
 .ra-headline { cursor: default; }
 .ra-calc { color: #6B6E60; font-size: 14px; }
-.ra-report-btn { white-space: nowrap; }
 
 /* ---- Filters: this page's additions to the shared toolbar ---- */
 .ra-toolbar select { max-width: 260px; text-overflow: ellipsis; }

@@ -112,14 +112,15 @@ final class ReorderAlertsPageTest extends CIUnitTestCase
 
     // ------------------------------------------------------------ header, top row, removed pieces
 
-    public function testHeaderHasOnlyTheTitleAndBellAndTheReportButtonMovedIntoThePage(): void
+    public function testHeaderHasOnlyTheTitleAndBellAndNoProcurementReportButton(): void
     {
         $html = $this->page();
         $topbar = substr($html, strpos($html, 'class="topbar'), strpos($html, 'class="main-scroll"') - strpos($html, 'class="topbar'));
 
         $this->assertStringNotContainsString('Procurement Report', $topbar);
         $this->assertStringContainsString('notification-button', $topbar);
-        $this->assertMatchesRegularExpression('/<a href="[^"]*admin\/procurement-report" class="btn btn-outline-success ra-report-btn">Procurement Report<\/a>/', $html);
+        // The page's own Procurement Report button is gone: the sidebar opens the report.
+        $this->assertStringNotContainsString('ra-report-btn', $html);
     }
 
     public function testReorderLevelsCalculatedDate(): void
