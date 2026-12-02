@@ -275,7 +275,12 @@ class TrendAnalysisController extends BaseController
 
     public function index()
     {
-        return view('admin/trend_analysis', $this->buildData());
+        $data = $this->buildData();
+        if ($this->request->getGet('tab') === 'suppliers') { // Suppliers tab (B4)
+            $data['supplierTrend'] = \App\Libraries\SupplierTrend::build(\App\Libraries\SupplierTrend::params($this->request->getGet()));
+        }
+
+        return view('admin/trend_analysis', $data);
     }
 
     /**

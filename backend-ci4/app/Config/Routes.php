@@ -69,6 +69,8 @@ $routes->group('admin', ['namespace' => 'App\Controllers\Admin', 'filter' => 'ro
 
     $routes->get('trend-analysis', 'TrendAnalysisController::index');
     $routes->get('trend-analysis/pdf', 'TrendAnalysisController::pdf');
+    $routes->get('trend-analysis/suppliers/pdf', 'SupplierTrendController::pdf');
+    $routes->get('trend-analysis/suppliers/csv', 'SupplierTrendController::csv');
 
     $routes->get('archive', 'ArchiveController::index');
     $routes->get('archive/pdf', 'ArchiveController::pdf');
