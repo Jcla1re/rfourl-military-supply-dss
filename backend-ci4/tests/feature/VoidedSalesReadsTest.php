@@ -305,9 +305,15 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
         $this->sale('904', '2025-12-30 10:00:00', [['P-2', 1, 120.0]]);
         $this->assertSame(DuplicateSaleVoid::VOIDED, DuplicateSaleVoid::apply($d, $o, $this->ownerId)['status']);
 
-        $projection = DemandProjection::build('P-1', null, 'Patrol Shirt (M)', 2026);
+        \CodeIgniter\I18n\Time::setTestNow('2026-02-10 10:00:00', 'Asia/Manila'); // next 12 months: Mar 2026 - Feb 2027
+        try {
+            $projection = DemandProjection::build(['type' => 'item', 'id' => 'P-1', 'label' => 'Patrol Shirt (M)']);
+        } finally {
+            \CodeIgniter\I18n\Time::setTestNow();
+        }
 
-        $this->assertEqualsWithDelta(1.0, (float) $projection['projection'][2], 0.001, 'March: the one real unit.');
+        $this->assertSame('2026-03', $projection['months'][0]['ym']);
+        $this->assertEqualsWithDelta(1.0, (float) $projection['projection'][0], 0.001, 'March: the one real unit.');
     }
 
     // ---------------------------------------------------------------- Old Sales Records

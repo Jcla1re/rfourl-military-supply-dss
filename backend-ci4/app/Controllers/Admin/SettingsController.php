@@ -12,6 +12,7 @@ use App\Libraries\OnceToken;
 use App\Libraries\PasswordHistory;
 use App\Libraries\PasswordPolicy;
 use App\Libraries\PosPin;
+use App\Libraries\RealSales;
 use App\Libraries\StaffPasswordReset;
 use App\Libraries\Toast;
 use App\Models\SecurityLogModel;
@@ -47,6 +48,7 @@ class SettingsController extends BaseController
             'active'        => 'settings',
             'tab'           => $tab,
             'dss'           => $this->dssParameterModel->current(),
+            'realSales'     => RealSales::settings(), // Official history ends / Real use starts (B5)
             'dssCalculated' => (new DssRunner())->lastCalculatedLabel(),
             'dssRunning'    => (new DssRunner())->isRunning(),
             'dssStarted'    => (bool) session()->getFlashdata('dss_started'),
@@ -153,6 +155,14 @@ class SettingsController extends BaseController
             return redirect()->to('/admin/settings?tab=dss')->with('error', implode(' ', $this->validator->getErrors()));
         }
 
+        // Real sales (B5): only when the form sends the two dates (an older form omits them: nothing changes).
+        $realDates = $this->request->getPost(RealSales::END_KEY) !== null || $this->request->getPost(RealSales::START_KEY) !== null;
+        $historyEnd = trim((string) $this->request->getPost(RealSales::END_KEY));
+        $realStart  = trim((string) $this->request->getPost(RealSales::START_KEY));
+        if ($realDates && ($dateErrors = RealSales::validate($historyEnd, $realStart)) !== []) {
+            return redirect()->to('/admin/settings?tab=dss')->with('error', implode(' ', $dateErrors));
+        }
+
         $payload = [
             'ordering_cost'         => (float) $this->request->getPost('ordering_cost'),
             'holding_cost_per_unit' => (float) $this->request->getPost('holding_cost_per_unit'),
@@ -173,6 +183,9 @@ class SettingsController extends BaseController
             $this->dssParameterModel->update($current['id'], $payload);
         } else {
             $this->dssParameterModel->insert($payload);
+        }
+        if ($realDates) {
+            RealSales::save($historyEnd, $realStart, (int) session()->get('user_id'));
         }
 
         return redirect()->to('/admin/settings?tab=dss')->with('success', 'Order settings saved.');

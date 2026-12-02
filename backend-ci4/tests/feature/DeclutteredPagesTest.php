@@ -187,7 +187,8 @@ final class DeclutteredPagesTest extends CIUnitTestCase
             }
             $x = $this->html($html);
             $this->assertStringContainsString('tab=' . $tab, $x->query('//nav[contains(@class,"ta-tabs")]/a[contains(@class,"active")]')->item(0)->getAttribute('href'));
-            $this->assertSame($tab, $x->query('//form[@id="taFilters"]/input[@name="tab"]')->item(0)->getAttribute('value'), 'Changing the year or item keeps the tab.');
+            $filters = $tab === 'projection' ? 'projFilters' : 'taFilters'; // Projection has its own item / supplier filters (B5)
+            $this->assertSame($tab, $x->query('//form[@id="' . $filters . '"]/input[@name="tab"]')->item(0)->getAttribute('value'), 'Changing the year or item keeps the tab.');
         }
         $this->assertFalse($this->panels($this->owner('admin/trend-analysis?tab=nonsense'))['overview']['hidden'], 'An unknown tab opens Overview.');
     }
@@ -205,7 +206,13 @@ final class DeclutteredPagesTest extends CIUnitTestCase
             $this->assertNotNull($x->query('//nav[contains(@class,"ta-tabs")]//a[@id="tsExportPdf"]')->item(0), 'Its own exports sit in the tab row.');
             $this->assertNotNull($x->query('//nav[contains(@class,"ta-tabs")]//a[@id="tsExportCsv"]')->item(0));
 
-            foreach (['overview', 'products', 'abc', 'daily', 'projection'] as $tab) {
+            // Projection (B5) hides them too and has its own filters and exports (DemandProjectionTest).
+            $x = $this->html($this->owner('admin/trend-analysis?tab=projection'));
+            $this->assertSame(0, $x->query('//form[@id="taFilters"]')->length, 'No header Year / Item / Export PDF on Projection.');
+            $this->assertNotNull($x->query('//nav[contains(@class,"ta-tabs")]//a[@id="projExportPdf"]')->item(0));
+            $this->assertNotNull($x->query('//nav[contains(@class,"ta-tabs")]//a[@id="projExportCsv"]')->item(0));
+
+            foreach (['overview', 'products', 'abc', 'daily'] as $tab) {
                 $x = $this->html($this->owner('admin/trend-analysis?tab=' . $tab));
                 $this->assertSame(1, $x->query('//form[@id="taFilters"]//select[@name="year"]')->length, "{$tab}: Year");
                 $this->assertSame(1, $x->query('//form[@id="taFilters"]//input[@id="taItemSearch"]')->length, "{$tab}: Item");

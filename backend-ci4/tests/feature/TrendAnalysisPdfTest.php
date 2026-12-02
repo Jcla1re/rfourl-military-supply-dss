@@ -115,7 +115,7 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
     {
         $html  = $this->pdf()['html'];
         $last = -1;
-        foreach (['Sales &amp; Demand Trends Report', '>Summary<', 'Items sold per month', 'What this shows', 'Weekly view', 'Projection for', 'Product performance', 'ABC classification (K-Means)', 'Top 5 items by sales share in each class', 'Daily demand', '>Notes<'] as $marker) {
+        foreach (['Sales &amp; Demand Trends Report', '>Summary<', 'Items sold per month', 'What this shows', 'Weekly view', 'Projected items sold per month', 'Product performance', 'ABC classification (K-Means)', 'Top 5 items by sales share in each class', 'Daily demand', '>Notes<'] as $marker) {
             $pos = strpos($html, $marker);
             $this->assertNotFalse($pos, "missing: {$marker}");
             $this->assertGreaterThan($last, $pos, "out of order: {$marker}");

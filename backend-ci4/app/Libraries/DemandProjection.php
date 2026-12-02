@@ -2,20 +2,25 @@
 
 namespace App\Libraries;
 
-use App\Models\SalesTransactionModel;
+use CodeIgniter\I18n\Time;
 
 /**
- * Trend Analysis > Projection: the expected items sold per month for next year, from plain averages
- * of what was really sold. Not machine learning, and nothing is fitted: every number can be checked
- * by hand from the monthly totals.
+ * Sales & Demand Trends > Projection: the expected items sold per month for the next 12 months, from plain averages
+ * of what was really sold. A projection, not machine learning or forecasting: nothing is fitted, and every number can
+ * be checked by hand from the monthly totals.
  *
- *  - For each month m, the projection is the average of month m over the last 3 years in which that
- *    month is complete. The band is the lowest and highest of those years.
- *  - A month does not count when the shop recorded no sales in it, when it comes after the last
- *    recorded sale, or when it is partial (the month of the first sale unless that sale was on the
- *    1st, and the month of the last sale unless that sale was on the last day of the month).
- *  - With an item chosen, the same method runs on that item's units; whether a month counts is still
- *    decided by the shop's sales, so a quiet month for one item is a real zero.
+ *  - The months: the 12 months starting next month (from RealSales::today(): Time::now() in the app timezone). The current month is projected too (not
+ *    drawn): the order suggestions need it for the rest of this month.
+ *  - Each target month is the average of the same month over the last 3 complete years before the target month's
+ *    own year. The band is the lowest and highest of those years.
+ *  - Real sales only (App\Libraries\RealSales): not voided, and not in the gap between the official history end and
+ *    the start of real use.
+ *  - A month does not count when the shop has no real sales in it, when it is before the first or after the last
+ *    real sale, when it is partial (the first sale's month unless that sale was on the 1st, the last sale's month
+ *    unless that sale was on its last day), or when RealSales leaves it out (gap / partial end or start month).
+ *  - The scope is all items, one item, or one supplier (the items whose main supplier is X, products.supplier_id).
+ *    Whether a month counts is always decided by the shop's real sales, so a month an item did not sell in is a real
+ *    0. Because of that, a supplier's projection is exactly the sum of its items' projections.
  */
 class DemandProjection
 {
@@ -23,8 +28,15 @@ class DemandProjection
 
     public const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-    public const METHOD = 'Each month is the average of that month in the last 3 complete years that have data for it '
-        . '(partial months and months after the last recorded sale are left out); the band runs from the lowest to the highest of those years.';
+    public const METHOD = 'Each month is the average of the same month in the last 3 complete years that have real sales for it '
+        . '(partial months, months with no recorded sales and test-sale months are left out); the band runs from the lowest to the highest of those years.';
+
+    public const SERIES_NAME = 'Projection (average of past years)';
+
+    public const LAST_YEAR_NAME = 'Same month last year';
+
+    /** scope type 'none': the items with no main supplier (SupplierTrend's key). */
+    public const NONE = SupplierTrend::NONE_KEY;
 
     public static function monthName(int $month): string
     {
@@ -34,11 +46,12 @@ class DemandProjection
     // ------------------------------------------------------------------ the rule
 
     /**
-     * Is this month a whole month the shop has data for?
+     * Is this month a whole month of real data?
      *
-     * @param array<string, mixed> $shopMonths 'YYYY-MM' => (anything) for months with at least one sale, any item
+     * @param array<string, mixed>                       $shopMonths 'YYYY-MM' => (anything) for months with at least one real sale
+     * @param array{end: string|null, start: string|null} $real      RealSales::settings() (empty: no gap)
      */
-    public static function isCompleteMonth(int $year, int $month, array $shopMonths, ?string $firstSale, ?string $lastSale): bool
+    public static function isCompleteMonth(int $year, int $month, array $shopMonths, ?string $firstSale, ?string $lastSale, array $real = []): bool
     {
         if ($firstSale === null || $lastSale === null) {
             return false;
@@ -46,6 +59,9 @@ class DemandProjection
         $ym = sprintf('%04d-%02d', $year, $month);
         if (! isset($shopMonths[$ym])) {
             return false;
+        }
+        if ($real !== [] && RealSales::monthExcluded($ym, $real + ['end' => null, 'start' => null])) {
+            return false; // the gap between the official history and real use, or a partial end / start month
         }
 
         $firstYm = substr($firstSale, 0, 7);
@@ -56,7 +72,7 @@ class DemandProjection
         if ($ym === $firstYm && (int) substr($firstSale, 8, 2) > 1) {
             return false; // the first month is partial unless the first sale was on the 1st
         }
-        if ($ym === $lastYm && (int) substr($lastSale, 8, 2) < (int) date('t', strtotime($ym . '-01'))) {
+        if ($ym === $lastYm && (int) substr($lastSale, 8, 2) < RealSales::daysIn($ym)) {
             return false; // the last month is partial unless the last sale was on its last day
         }
 
@@ -64,155 +80,221 @@ class DemandProjection
     }
 
     /**
-     * The projection for each month of $targetYear.
+     * The current month and the 12 months after it, as [year, month] pairs.
      *
-     * @param array<int, array<int, int|float>> $units      year => month => units sold (the item's, or the whole shop's)
-     * @param array<string, mixed>              $shopMonths 'YYYY-MM' => true for months with any sale
-     *
-     * @return list<array{month: int, name: string, projection: float|null, min: int|null, max: int|null, years: list<int>}>
+     * @return array{current: array{0: int, 1: int}, next: list<array{0: int, 1: int}>}
      */
-    public static function project(array $units, array $shopMonths, ?string $firstSale, ?string $lastSale, int $targetYear): array
+    public static function targets(string $today): array
     {
-        $out = [];
-        for ($m = 1; $m <= 12; $m++) {
-            $values = [];
-            for ($y = $targetYear - 1; $y >= $targetYear - 30 && count($values) < self::YEARS_USED; $y--) {
-                if (self::isCompleteMonth($y, $m, $shopMonths, $firstSale, $lastSale)) {
-                    $values[$y] = (int) round((float) ($units[$y][$m] ?? 0));
-                }
+        $y    = (int) substr($today, 0, 4);
+        $m    = (int) substr($today, 5, 2);
+        $next = [];
+        for ($i = 1; $i <= 12; $i++) {
+            $t      = $y * 12 + ($m - 1) + $i;
+            $next[] = [intdiv($t, 12), $t % 12 + 1];
+        }
+
+        return ['current' => [$y, $m], 'next' => $next];
+    }
+
+    /**
+     * One target month: the average of that month over the last 3 complete years before $year.
+     *
+     * @param array<int, array<int, int|float>> $units    year => month => units
+     * @param callable(int, int): bool          $complete is (year, month) a whole month of real data?
+     *
+     * @return array{year: int, month: int, ym: string, name: string, short: string, projection: float|null, min: int|null, max: int|null, years: list<int>, last_year: int|null}
+     */
+    public static function month(array $units, int $year, int $month, callable $complete): array
+    {
+        $values = [];
+        for ($y = $year - 1; $y >= $year - 30 && count($values) < self::YEARS_USED; $y--) {
+            if ($complete($y, $month)) {
+                $values[$y] = (int) round((float) ($units[$y][$month] ?? 0));
             }
-            $out[] = [
-                'month'      => $m,
-                'name'       => self::monthName($m),
-                'projection' => $values === [] ? null : round(array_sum($values) / count($values), 2),
-                'min'        => $values === [] ? null : min($values),
-                'max'        => $values === [] ? null : max($values),
-                'years'      => array_keys($values), // newest first
-            ];
         }
-
-        return $out;
-    }
-
-    /**
-     * The 3 months with the highest projection, each with the month to order before.
-     *
-     * @param list<array> $months project()'s result
-     *
-     * @return list<array{month: int, name: string, projection: float, order_before: string, text: string}>
-     */
-    public static function peaks(array $months): array
-    {
-        $candidates = array_values(array_filter($months, static fn ($m) => $m['projection'] !== null && $m['projection'] > 0));
-        usort($candidates, static fn ($a, $b) => [$b['projection'], $a['month']] <=> [$a['projection'], $b['month']]);
-
-        $peaks = [];
-        foreach (array_slice($candidates, 0, 3) as $m) {
-            $before  = self::monthName($m['month'] === 1 ? 12 : $m['month'] - 1);
-            $peaks[] = [
-                'month'        => $m['month'],
-                'name'         => $m['name'],
-                'projection'   => $m['projection'],
-                'order_before' => $before,
-                'text'         => "Expected peak in {$m['name']}: order before {$before} so stock arrives in time.",
-            ];
-        }
-
-        return $peaks;
-    }
-
-    /**
-     * With an item chosen: how much to hold for its peak month. Projected sales plus the item's safety
-     * stock (0 when the DSS has not calculated one yet).
-     *
-     * @param list<array> $peaks peaks()'s result
-     *
-     * @return array{month: string, pieces: int, safety_stock: int, has_safety_stock: bool, text: string}|null
-     */
-    public static function suggestion(array $peaks, ?float $safetyStock): ?array
-    {
-        if ($peaks === []) {
-            return null;
-        }
-        $peak   = $peaks[0];
-        $safety = (int) round($safetyStock ?? 0);
-        $pieces = (int) round($peak['projection']) + $safety;
 
         return [
-            'month'            => $peak['name'],
-            'pieces'           => $pieces,
-            'safety_stock'     => $safety,
-            'has_safety_stock' => $safetyStock !== null,
-            'text'             => "Suggested stock for {$peak['name']}: about {$pieces} pieces (projected sales + safety stock).",
+            'year'       => $year,
+            'month'      => $month,
+            'ym'         => sprintf('%04d-%02d', $year, $month),
+            'name'       => self::monthName($month) . ' ' . $year,
+            'short'      => self::MONTH_SHORT[$month - 1] . ' ' . $year,
+            'projection' => $values === [] ? null : round(array_sum($values) / count($values), 2),
+            'min'        => $values === [] ? null : min($values),
+            'max'        => $values === [] ? null : max($values),
+            'years'      => array_keys($values), // newest first
+            // The real sales of the same month one year earlier, only when that month is complete.
+            'last_year'  => $complete($year - 1, $month) ? (int) round((float) ($units[$year - 1][$month] ?? 0)) : null,
+        ];
+    }
+
+    /**
+     * The projection for the current month and the next 12.
+     *
+     * @return array{current: array, months: list<array>}
+     */
+    public static function project(array $units, array $shopMonths, ?string $firstSale, ?string $lastSale, string $today, array $real = []): array
+    {
+        $complete = static fn (int $y, int $m): bool => self::isCompleteMonth($y, $m, $shopMonths, $firstSale, $lastSale, $real);
+        $targets  = self::targets($today);
+
+        return [
+            'current' => self::month($units, $targets['current'][0], $targets['current'][1], $complete),
+            'months'  => array_map(static fn (array $t) => self::month($units, $t[0], $t[1], $complete), $targets['next']),
         ];
     }
 
     // ------------------------------------------------------------------ everything the page and the PDF show
 
     /**
-     * @param array<int, array<int, int|float>> $units
-     * @param array<string, mixed>              $shopMonths
+     * @param array{type: string, id: string|null, label: string} $scope
      *
      * @return array<string, mixed>
      */
-    public static function assemble(array $units, array $shopMonths, ?string $firstSale, ?string $lastSale, int $currentYear, ?float $safetyStock = null, ?string $itemLabel = null): array
+    public static function assemble(array $units, array $shopMonths, ?string $firstSale, ?string $lastSale, string $today, array $real = [], array $scope = ['type' => 'all', 'id' => null, 'label' => 'All items']): array
     {
-        $months = self::project($units, $shopMonths, $firstSale, $lastSale, $currentYear + 1);
-        $peaks  = self::peaks($months);
+        $p      = self::project($units, $shopMonths, $firstSale, $lastSale, $today, $real);
+        $months = $p['months'];
+        $range  = $months[0]['short'] . ' – ' . $months[11]['short'];
 
-        // The current year's actual: whole months only, like the months that feed the projection.
-        $actual = [];
-        for ($m = 1; $m <= 12; $m++) {
-            $actual[] = self::isCompleteMonth($currentYear, $m, $shopMonths, $firstSale, $lastSale) ? (int) round((float) ($units[$currentYear][$m] ?? 0)) : null;
+        $busiest = null;
+        foreach ($months as $m) {
+            // A month that rounds to 0 (under 0.5) is not a "busiest month".
+            if ($m['projection'] !== null && $m['projection'] >= 0.5 && ($busiest === null || $m['projection'] > $busiest['projection'])) {
+                $busiest = $m; // ties go to the earlier month
+            }
         }
 
         return [
-            'targetYear'  => $currentYear + 1,
-            'currentYear' => $currentYear,
-            'labels'      => self::MONTH_SHORT,
-            'months'      => $months,
-            'projection'  => array_column($months, 'projection'),
-            'min'         => array_column($months, 'min'),
-            'max'         => array_column($months, 'max'),
-            'actual'      => $actual,
-            'peaks'       => $peaks,
-            'suggestion'  => $itemLabel !== null ? self::suggestion($peaks, $safetyStock) : null,
-            'item'        => $itemLabel,
-            'hasData'     => $peaks !== [],
-            'method'      => self::METHOD,
-            'seriesName'  => 'Projection (average of past years)',
+            'today'        => $today,
+            'scope'        => $scope,
+            'labels'       => array_column($months, 'short'),
+            'months'       => $months,
+            'current'      => $p['current'],
+            'projection'   => array_column($months, 'projection'),
+            'min'          => array_column($months, 'min'),
+            'max'          => array_column($months, 'max'),
+            'lastYear'     => array_column($months, 'last_year'),
+            'busiest'      => $busiest,
+            // Every projected month rounds to 0: "very few sales" instead of a busiest month (item view).
+            'veryFew'      => $busiest === null && count(array_filter($months, static fn ($m) => $m['projection'] !== null)) > 0,
+            'hasData'      => count(array_filter($months, static fn ($m) => $m['projection'] !== null)) > 0,
+            'rangeLabel'   => $range,
+            'title'        => 'Projected items sold per month · ' . $scope['label'] . ' · ' . $range . ' (next 12 months)',
+            'method'       => self::METHOD,
+            'seriesName'   => self::SERIES_NAME,
+            'lastYearName' => self::LAST_YEAR_NAME,
         ];
     }
 
-    /**
-     * Reads the monthly totals and builds the projection (one item, or all items when $itemId is null).
-     * Month keys are cut from the sale date as text ('YYYY-MM'), which both MySQL and SQLite read the same way.
-     *
-     * @return array<string, mixed>
-     */
-    public static function build(?string $itemId, ?float $safetyStock = null, ?string $itemLabel = null, ?int $currentYear = null): array
-    {
-        $db = db_connect();
+    // ------------------------------------------------------------------ the database
 
-        $builder = $db->table('sales_item si')
-            ->select('SUBSTR(st.sale_date, 1, 7) AS ym, SUM(si.quantity_sold) AS total', false)
-            ->join('sales_transaction st', 'st.sales_id = si.sales_id')
-            ->where(SalesTransactionModel::notVoided('st'), null, false)
-            ->groupBy('SUBSTR(st.sale_date, 1, 7)', false);
-        if ($itemId) {
-            $builder->where('si.item_id', $itemId);
+    /**
+     * The shop's real-sales facts: months with a real sale, the first and the effective last sale. With a history end
+     * set and real use not started, the history end is the last day of data (the owner says the history is complete
+     * up to it).
+     *
+     * @return array{months: array<string, true>, first: string|null, last: string|null, real: array{end: string|null, start: string|null}}
+     */
+    public static function shop(?array $real = null): array
+    {
+        $real ??= RealSales::settings();
+        $db     = db_connect();
+
+        $months  = [];
+        $builder = RealSales::apply($db->table('sales_transaction')->select('SUBSTR(sale_date, 1, 7) AS ym', false), null, $real);
+        foreach ($builder->groupBy('SUBSTR(sale_date, 1, 7)', false)->get()->getResultArray() as $row) {
+            $months[(string) $row['ym']] = true;
         }
+        $range = RealSales::apply($db->table('sales_transaction')->select('MIN(sale_date) AS first_sale, MAX(sale_date) AS last_sale', false), null, $real)
+            ->get()->getRowArray();
+
+        $first = $range['first_sale'] ?? null;
+        $last  = $range['last_sale'] ?? null;
+        if ($last !== null && $real['end'] !== null && $real['start'] === null) {
+            $last = $real['end'];
+        }
+
+        return ['months' => $months, 'first' => $first, 'last' => $last, 'real' => $real];
+    }
+
+    /**
+     * Real units sold per month for a scope: year => month => units. One grouped query.
+     *
+     * @param array{type: string, id: string|null} $scope type all | item | supplier | none
+     *
+     * @return array<int, array<int, int>>
+     */
+    public static function units(array $scope, ?array $real = null): array
+    {
+        $builder = db_connect()->table('sales_item si')
+            ->select('SUBSTR(st.sale_date, 1, 7) AS ym, SUM(si.quantity_sold) AS total', false)
+            ->join('sales_transaction st', 'st.sales_id = si.sales_id');
+        RealSales::apply($builder, 'st', $real);
+        self::scopeFilter($builder, $scope);
+
         $units = [];
-        foreach ($builder->get()->getResultArray() as $row) {
+        foreach ($builder->groupBy('SUBSTR(st.sale_date, 1, 7)', false)->get()->getResultArray() as $row) {
             $units[(int) substr((string) $row['ym'], 0, 4)][(int) substr((string) $row['ym'], 5, 2)] = (int) $row['total'];
         }
 
-        $shopMonths = [];
-        foreach ($db->table('sales_transaction')->select('SUBSTR(sale_date, 1, 7) AS ym', false)->where(SalesTransactionModel::notVoided(), null, false)->groupBy('SUBSTR(sale_date, 1, 7)', false)->get()->getResultArray() as $row) {
-            $shopMonths[(string) $row['ym']] = true;
-        }
-        $range = $db->table('sales_transaction')->select('MIN(sale_date) AS first_sale, MAX(sale_date) AS last_sale', false)->where(SalesTransactionModel::notVoided(), null, false)->get()->getRowArray();
+        return $units;
+    }
 
-        return self::assemble($units, $shopMonths, $range['first_sale'] ?? null, $range['last_sale'] ?? null, $currentYear ?? (int) date('Y'), $safetyStock, $itemId ? ($itemLabel ?? $itemId) : null);
+    /**
+     * Real units sold per item per month: item_id => year => month => units. One grouped query (for the order
+     * suggestions, which need every item of the scope).
+     *
+     * @return array<string, array<int, array<int, int>>>
+     */
+    public static function unitsByItem(array $scope, ?array $real = null): array
+    {
+        $builder = db_connect()->table('sales_item si')
+            ->select('si.item_id, SUBSTR(st.sale_date, 1, 7) AS ym, SUM(si.quantity_sold) AS total', false)
+            ->join('sales_transaction st', 'st.sales_id = si.sales_id');
+        RealSales::apply($builder, 'st', $real);
+        self::scopeFilter($builder, $scope);
+
+        $out = [];
+        foreach ($builder->groupBy('si.item_id, SUBSTR(st.sale_date, 1, 7)', false)->get()->getResultArray() as $row) {
+            $out[(string) $row['item_id']][(int) substr((string) $row['ym'], 0, 4)][(int) substr((string) $row['ym'], 5, 2)] = (int) $row['total'];
+        }
+
+        return $out;
+    }
+
+    /** The scope's filter on a sales_item si query. */
+    private static function scopeFilter(\CodeIgniter\Database\BaseBuilder $builder, array $scope): void
+    {
+        switch ($scope['type'] ?? 'all') {
+            case 'item':
+                $builder->where('si.item_id', (string) $scope['id']);
+                break;
+
+            case 'supplier':
+                $builder->join('products p', 'p.item_id = si.item_id')->where('p.supplier_id', (string) $scope['id']);
+                break;
+
+            case 'none': // no main supplier, or one that no longer exists (SupplierTrend's rule)
+                $builder->join('products p', 'p.item_id = si.item_id', 'left')
+                    ->join('suppliers s', 's.supplier_id = p.supplier_id', 'left')
+                    ->where('s.supplier_id IS NULL', null, false);
+                break;
+        }
+    }
+
+    /**
+     * Reads the real monthly totals and builds the projection for a scope.
+     *
+     * @param array{type: string, id: string|null, label: string} $scope
+     *
+     * @return array<string, mixed>
+     */
+    public static function build(array $scope = ['type' => 'all', 'id' => null, 'label' => 'All items'], ?string $today = null): array
+    {
+        $shop = self::shop();
+
+        return self::assemble(self::units($scope, $shop['real']), $shop['months'], $shop['first'], $shop['last'], $today ?? RealSales::today(), $shop['real'], $scope);
     }
 }
