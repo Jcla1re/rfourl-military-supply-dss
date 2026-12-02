@@ -22,20 +22,6 @@ $tabLink = static fn (string $t): string => site_url('admin/reports') . '?' . ($
 $periodText = AccountingReports::periodText($from, $to);
 $plural  = static fn (int $n, string $one, string $many): string => number_format($n) . ' ' . ($n === 1 ? $one : $many);
 
-/** The date-range button's short dates: "Nov 23", "Nov 1 – 30", "Nov 30 – Dec 6"; the year only when not this year. */
-$shortDates = static function (string $from, string $to): string {
-    [$f, $t] = [strtotime($from), strtotime($to)];
-    $year    = date('Y', $f) !== date('Y') ? ', ' . date('Y', $f) : '';
-    if (date('Y', $f) !== date('Y', $t)) {
-        return date('M j, Y', $f) . ' – ' . date('M j, Y', $t);
-    }
-    if ($from === $to) {
-        return date('M j', $f) . $year;
-    }
-
-    return date('M j', $f) . ' – ' . date(date('n', $f) === date('n', $t) ? 'j' : 'M j', $t) . $year;
-};
-
 /** The line under a journal's title, for its grouping. */
 $journalCaption = static fn (string $what): string => $what . ', with a subtotal per ' . $group . '.';
 
@@ -61,13 +47,6 @@ $groupBy = static function () use ($base, $group, $query): string {
 .rp-tab:focus-visible { outline: 2px solid #4b6a3f; outline-offset: 2px; }
 .rp-tab.active { color: #1F2617; font-weight: 600; border-bottom-color: #4b6a3f; }
 .rp-filter { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; margin-bottom: 16px; }
-.rp-filter label { display: block; font-size: 12px; font-weight: 500; color: #5C6152; margin-bottom: 4px; }
-.rp-filter input[type=date] { height: 40px; padding: 0 10px; font-size: 14px; border: 1px solid #ccc; border-radius: var(--radius-control); }
-/* From, To and Show: hidden for a preset, beside the date-range button for a custom range. */
-.rp-custom { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
-.rp-custom[hidden] { display: none; }
-.rp-filter .btn.btn-success { padding: 0 18px; font-size: 14px; font-weight: 600; }
-.rp-range-dates { color: #5C6152; font-weight: 400; }
 /* Every button in the filter row is 40px tall and never shrinks; the Export pair sits at the
    right end and wraps to its own line when the row runs out of room. */
 .rp-filter .btn { display: inline-flex; align-items: center; gap: 7px; height: 40px; white-space: nowrap; flex-shrink: 0; }
@@ -75,12 +54,6 @@ $groupBy = static function () use ($base, $group, $query): string {
 /* Secondary button (date range, Export PDF/CSV): same resting look as the Procurement Report's
    Export buttons. Reports-only; .btn-outline-secondary still supplies the shared hover and focus. */
 .btn.rp-btn-secondary { padding: 0 16px; border: 1px solid #D6D2C6; border-radius: 10px; background: #fff; color: #1F2617; font-size: 14px; font-weight: 500; }
-/* The date-range menu */
-.rp-range .dropdown-menu { min-width: 180px; padding: 6px; border: 1px solid #E3E0D7; border-radius: 10px; box-shadow: 0 8px 24px rgba(31, 38, 23, .12); }
-.rp-range .dropdown-item { border-radius: 6px; padding: 7px 10px; font-size: 13px; color: #1F2617; }
-.rp-range .dropdown-item:hover, .rp-range .dropdown-item:focus { background: #F2F0EA; color: #1F2617; }
-.rp-range .dropdown-item.active { background: #E4EFDF; color: #2F5A27; font-weight: 500; }
-.rp-range .dropdown-divider { margin: 6px 4px; border-color: #E3E0D7; opacity: 1; }
 /* Inventory Value: "As of now" instead of the dates */
 .rp-asof { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: 999px; background: #F2F0EA; color: #3A4030; font-size: 14px; font-weight: 500; }
 .rp-asof i { color: #4b6a3f; }
@@ -156,53 +129,14 @@ $groupBy = static function () use ($base, $group, $query): string {
         . '</div>'; ?>
 
     <?php if ($dated): ?>
-        <?php
-        $rangeName = AccountingReports::presetLabel($from, $to);
-        $custom    = $rangeName === 'Custom range';
-        ?>
-        <?php /* One date-range button. A preset applies at once (a link; the server fills the dates).
-                 "Custom range…" shows From, To and Show beside the button; they stay visible while a
-                 custom range is loaded (typed dates that match no preset count as custom). */ ?>
-        <form method="get" action="<?= site_url('admin/reports') ?>" class="rp-filter" id="rpFilter">
-            <input type="hidden" name="type" value="<?= esc($type, 'attr') ?>">
-            <input type="hidden" name="group" value="<?= esc($group, 'attr') ?>">
-            <div class="dropdown rp-range">
-                <button type="button" class="btn btn-outline-secondary rp-btn-secondary dropdown-toggle" id="rpRange" data-bs-toggle="dropdown" aria-expanded="false" aria-haspopup="true">
-                    <i class="bi bi-calendar3" aria-hidden="true"></i> <span id="rpRangeName"><?= esc($rangeName) ?></span><span class="rp-range-dates" id="rpRangeDates"> &middot; <?= esc($shortDates($from, $to)) ?></span>
-                </button>
-                <ul class="dropdown-menu" aria-labelledby="rpRange" id="rpRangeMenu">
-                    <?php foreach (AccountingReports::presets() as $key => $p): ?>
-                        <?php $on = $p['from'] === $from && $p['to'] === $to; ?>
-                        <li><a class="dropdown-item<?= $on ? ' active' : '' ?>" data-preset="<?= esc($key, 'attr') ?>" data-from="<?= esc($p['from'], 'attr') ?>" data-to="<?= esc($p['to'], 'attr') ?>"
-                               href="<?= site_url('admin/reports') . '?' . esc($query(['from' => $p['from'], 'to' => $p['to']] + $base), 'attr') ?>"<?= $on ? ' aria-current="true"' : '' ?>><?= esc($p['label']) ?></a></li>
-                    <?php endforeach; ?>
-                    <li><hr class="dropdown-divider"></li>
-                    <li><button type="button" class="dropdown-item<?= $custom ? ' active' : '' ?>" data-preset="custom" id="rpCustomItem"<?= $custom ? ' aria-current="true"' : '' ?>>Custom range…</button></li>
-                </ul>
-            </div>
-            <div class="rp-custom" id="rpCustom"<?= $custom ? '' : ' hidden' ?>>
-                <div><label for="rpFrom">From</label><input type="date" id="rpFrom" name="from" value="<?= esc($from, 'attr') ?>" required></div>
-                <div><label for="rpTo">To</label><input type="date" id="rpTo" name="to" value="<?= esc($to, 'attr') ?>" required></div>
-                <button type="submit" class="btn btn-success">Show</button>
-            </div>
-            <?= $exports ?>
-        </form>
-        <script>
-        // "Custom range…": show From, To and Show (no reload yet) and move focus to From.
-        (() => {
-            const item = document.getElementById('rpCustomItem');
-            const box = document.getElementById('rpCustom');
-            item.addEventListener('click', () => {
-                box.hidden = false;
-                document.getElementById('rpRangeName').textContent = 'Custom range';
-                document.querySelectorAll('#rpRangeMenu .dropdown-item').forEach((el) => {
-                    el.classList.toggle('active', el === item);
-                    el.toggleAttribute('aria-current', el === item);
-                });
-                setTimeout(() => document.getElementById('rpFrom').focus(), 0);
-            });
-        })();
-        </script>
+        <?= view('partials/_date_range', [
+            'action'  => site_url('admin/reports'),
+            'from'    => $from,
+            'to'      => $to,
+            'base'    => $base,
+            'hidden'  => ['type' => $type, 'group' => $group],
+            'exports' => $exports,
+        ]) ?>
     <?php else: ?>
         <div class="rp-filter" id="rpAsOf">
             <span class="rp-asof"><i class="bi bi-clock" aria-hidden="true"></i> As of now &middot; <?= esc(date('M j, Y g:i A', strtotime($report['as_of']))) ?></span>

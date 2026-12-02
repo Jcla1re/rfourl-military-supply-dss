@@ -115,6 +115,7 @@ $__unreadNotifications = (new \App\Models\NotificationModel())->unreadCount('Adm
                 </span>
                 <span class="nav-label">Reports</span>
             </a>
+            <a href="<?= site_url('admin/auditing') ?>" class="nav-link <?= ($active ?? '') === 'auditing' ? 'active' : '' ?>" data-tooltip="Auditing"><span class="nav-icon"><i class="bi bi-clipboard-check icon-outline"></i><i class="bi bi-clipboard-check-fill icon-fill"></i></span><span class="nav-label">Auditing</span></a>
 
             <div class="nav-section-label">ORDERING</div>
             <a href="<?= site_url('admin/orders') ?>" class="nav-link <?= ($active ?? '') === 'orders' ? 'active' : '' ?>" data-tooltip="Orders">

@@ -2,6 +2,7 @@
 
 namespace App\Commands;
 
+use App\Libraries\AuditTables;
 use App\Libraries\DemoDb;
 use App\Libraries\DemoSetup as DemoAccounts;
 use CodeIgniter\CLI\BaseCommand;
@@ -28,6 +29,12 @@ class DemoReset extends BaseCommand
         }
 
         try {
+            // The Auditing tables are add-only (triggers), so their rows could never be cleared, and a
+            // snapshot taken before they existed would not replace them: drop them first. The snapshot
+            // brings them back, or the migrations below create them empty (with their triggers).
+            if (is_file(DemoDb::snapshotPath())) {
+                AuditTables::dropTables(db_connect());
+            }
             DemoDb::restore(DemoDb::snapshotPath());
             // The restore replaced every table, so reconnect before using the models again.
             db_connect()->reconnect();

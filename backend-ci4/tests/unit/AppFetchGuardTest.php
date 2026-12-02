@@ -33,6 +33,9 @@ final class AppFetchGuardTest extends CIUnitTestCase
             if (str_ends_with($path, 'assets/js/session-guard.js')) {
                 continue; // App.fetch itself
             }
+            if (str_ends_with($path, 'Views/auditing/_post_json.php')) {
+                continue; // the Auditing screens' background POST: its own test below
+            }
             foreach (file($path) as $n => $line) {
                 if (preg_match('/(^|[^.\w])fetch\s*\(|XMLHttpRequest\s*\(|\$\.(ajax|get|post|getJSON)\s*\(/', $line)) {
                     $found[] = basename($path) . ':' . ($n + 1) . ': ' . trim($line);
@@ -41,6 +44,29 @@ final class AppFetchGuardTest extends CIUnitTestCase
         }
 
         $this->assertSame([], $found, "Use App.fetch(...) instead:\n" . implode("\n", $found));
+    }
+
+    /**
+     * The one exception: the Auditing screens' background POST (auditing/_post_json.php: the reasons
+     * auto-save and the Reject dialog). Signed out, those keep what was typed on screen and say so (App.fetch
+     * leaves for the login page at once), and an expired token is refreshed and that one request sent
+     * again silently (App.fetch shows "click again"). Exactly two raw fetch() calls (the request, the fresh
+     * token), both sent like App.fetch: X-Requested-With (a signed-out answer is JSON, never the login
+     * page's HTML) and redirect: 'manual' (a redirect counts as signed out, never followed).
+     */
+    public function testTheAuditingPostHelperIsTheOnlyRawFetchAndIsSentLikeAppFetch(): void
+    {
+        $src = (string) file_get_contents(APPPATH . 'Views/auditing/_post_json.php');
+        $this->assertSame(2, preg_match_all('/(^|[^.\w])fetch\s*\(/m', $src), 'The request and the fresh token only.');
+        $this->assertSame(2, substr_count($src, "'X-Requested-With': 'XMLHttpRequest'"));
+        $this->assertSame(2, substr_count($src, "redirect: 'manual'"));
+        $this->assertStringContainsString("r.type === 'opaqueredirect'", $src, 'A redirect is treated as signed out.');
+        $this->assertStringContainsString('APP_SESSION.csrfUrl', $src, 'The same token endpoint as App.fetch.');
+
+        // The callers: the auto-save sends only the line and the reason (never Send's one-time key).
+        $review = (string) file_get_contents(APPPATH . 'Views/auditing/_count_review.php');
+        $this->assertStringContainsString('AuPost.post(url, { line_id: box.dataset.line, reason: text }, { keepalive: true })', $review);
+        $this->assertStringNotContainsString('new FormData(', $review);
     }
 
     public function testTheSevenBackgroundRequestsUseAppFetch(): void
