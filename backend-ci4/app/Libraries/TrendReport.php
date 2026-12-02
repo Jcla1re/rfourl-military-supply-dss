@@ -12,7 +12,7 @@ use App\Models\ClusterSegmentModel;
  */
 class TrendReport
 {
-    public const STORE = 'RfourL Military Apparel';
+    public const STORE = 'RfourL Military Supply';
 
     private const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
@@ -32,7 +32,7 @@ class TrendReport
             'year'      => $year,
             'scoped'    => $scoped,
             'itemLabel' => $scoped ? $item : 'All items',
-            'footer'    => self::STORE . ' · Trend Analysis ' . $year . ' · Page {PAGE_NUM} of {PAGE_COUNT}',
+            'footer'    => self::STORE . ' · Sales & Demand Trends ' . $year . ' · Page {PAGE_NUM} of {PAGE_COUNT}',
         ];
 
         $report['header'] = [

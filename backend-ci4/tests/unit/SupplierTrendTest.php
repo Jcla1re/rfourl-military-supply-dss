@@ -255,8 +255,8 @@ final class SupplierTrendTest extends CIUnitTestCase
         $this->assertSame('2025-01-01', $y['window']['from']);
         $this->assertSame('2025 – 2026', $y['window']['label'], 'Yearly: first sale year – this year.');
         $this->assertTrue(end($y['periods'])['so_far'], 'This year is still "so far".');
-        $this->assertSame('trend-suppliers-y-2025_2026.csv', SupplierTrend::fileName($y, 'csv'));
-        $this->assertSame('trend-suppliers-m-2026-01-01_2026-12-02.pdf', SupplierTrend::fileName($m, 'pdf'));
+        $this->assertSame('sales-demand-trends-suppliers-y-2025_2026.csv', SupplierTrend::fileName($y, 'csv'));
+        $this->assertSame('sales-demand-trends-suppliers-m-2026-01-01_2026-12-02.pdf', SupplierTrend::fileName($m, 'pdf'));
         $this->assertSame('2026', SupplierTrend::yearsLabel('2026-01-01', '2026-12-02'));
         $this->assertCount(2, $y['periods']);
         $this->assertSame(['2026-01-01', '2026-12-02', '2025-01-01', '2025-12-02'], [$y['compare']['cur_from'], $y['compare']['cur_to'], $y['compare']['from'], $y['compare']['to']]);

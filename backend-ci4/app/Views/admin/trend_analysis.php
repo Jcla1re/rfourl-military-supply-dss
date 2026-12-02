@@ -115,6 +115,9 @@ foreach ($products as $p) {
         font-family: 'Poppins', sans-serif;
     }
 
+    /* One-line page description above the tabs (in the page body, so the green header keeps its height). */
+    .ta-intro { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: #5C6152; }
+
     /* Tabs: plain links, so the tab is in the URL and survives a reload. */
     .ta-tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid #dcdad2; flex-wrap: wrap; }
     .ta-tab { padding: 10px 16px; font-size: 14px; font-weight: 600; color: #5C6152; text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; border-radius: 8px 8px 0 0; }
@@ -784,7 +787,8 @@ foreach ($products as $p) {
     $changePct = array_key_exists('comparePct', get_defined_vars()) ? $comparePct : ($changePct ?? null);
     $changeDir = $changePct === null ? 'flat' : ($changePct > 0.05 ? 'up' : ($changePct < -0.05 ? 'down' : 'flat'));
     ?>
-    <nav class="ta-tabs" aria-label="Trend Analysis sections">
+    <p class="ta-intro">Sales and demand over time, ABC classes, a 12-month projection, and sales and purchases by supplier.</p>
+    <nav class="ta-tabs" aria-label="Sales &amp; Demand Trends sections">
         <?php foreach ($taTabs as $key => $label): ?>
             <a href="<?= esc($tabUrl($key), 'attr') ?>" class="ta-tab<?= $tab === $key ? ' active' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>><?= esc($label) ?></a>
         <?php endforeach; ?>

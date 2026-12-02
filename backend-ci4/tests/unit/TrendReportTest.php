@@ -183,7 +183,7 @@ final class TrendReportTest extends CIUnitTestCase
     {
         $year = (int) date('Y');
 
-        $this->assertSame("RfourL Military Apparel · Trend Analysis {$year} · Page {PAGE_NUM} of {PAGE_COUNT}", TrendReport::build($this->pageData())['footer']);
+        $this->assertSame("RfourL Military Supply · Sales & Demand Trends {$year} · Page {PAGE_NUM} of {PAGE_COUNT}", TrendReport::build($this->pageData())['footer']);
     }
 
     // ---------------------------------------------------------------- charts

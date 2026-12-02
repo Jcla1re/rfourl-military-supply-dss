@@ -32,7 +32,7 @@ $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'
 <html>
 <head>
 <meta charset="utf-8">
-<title>Trend Analysis — Suppliers | RfourL</title>
+<title>Sales &amp; Demand Trends — Suppliers | RfourL</title>
 <style>
     @page { margin: 34px 36px 44px 36px; }
     body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1F2617; line-height: 1.45; }
@@ -65,7 +65,7 @@ $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'
 </head>
 <body>
 
-<h1>Trend Analysis — Suppliers</h1>
+<h1>Sales &amp; Demand Trends — Suppliers</h1>
 <div class="store">RfourL Military Supply</div>
 <table class="meta">
     <tr><td class="k">Grouping</td><td><?= esc(SupplierTrend::GROUP_LABELS[$g]) ?> (<?= esc(SupplierTrend::WINDOW_TEXT[$g]) ?>)</td></tr>

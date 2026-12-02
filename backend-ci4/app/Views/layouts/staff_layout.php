@@ -128,7 +128,7 @@ $__unreadNotifications = (new \App\Models\NotificationModel())->unreadCount('Sta
             <a href="<?= site_url('staff/account') ?>" class="user-footer-link <?= ($active ?? '') === 'account' ? 'active' : '' ?>" title="My account">
                 <i class="bi bi-person-circle fs-4"></i>
                 <div class="user-text">
-                    <div style="font-weight:600; color:#fff; font-size:0.9rem;"><?= esc(session()->get('full_name')) ?></div>
+                    <div style="font-weight:600; color:#fff; font-size:0.8125rem;"><?= esc(session()->get('full_name')) ?></div>
                     <small><?= esc(session()->get('role')) ?></small>
                 </div>
             </a>

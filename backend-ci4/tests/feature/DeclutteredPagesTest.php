@@ -136,7 +136,7 @@ final class DeclutteredPagesTest extends CIUnitTestCase
         $html = $this->dashboard(); // given the data the cards used to show, it still does not draw them
 
         foreach (['Items by Category', 'Top Sellers', 'seasonChart', 'top-product', 'Whistle'] as $gone) {
-            $this->assertStringNotContainsString($gone, $html, "{$gone} moved to Trend Analysis > Products");
+            $this->assertStringNotContainsString($gone, $html, "{$gone} moved to Sales & Demand Trends > Products");
         }
     }
 
@@ -211,6 +211,34 @@ final class DeclutteredPagesTest extends CIUnitTestCase
                 $this->assertSame(1, $x->query('//form[@id="taFilters"]//input[@id="taItemSearch"]')->length, "{$tab}: Item");
                 $this->assertSame(1, $x->query('//form[@id="taFilters"]//a[contains(@href,"trend-analysis/pdf")]')->length, "{$tab}: Export PDF");
                 $this->assertSame(0, $x->query('//a[@id="tsExportCsv"]')->length, "{$tab}: no Suppliers export");
+            }
+        } finally {
+            \CodeIgniter\I18n\Time::setTestNow();
+        }
+    }
+
+    /** The user-visible name is "Sales & Demand Trends" (the URL stays /admin/trend-analysis), with a one-line description on every tab. */
+    public function testThePageIsNamedSalesAndDemandTrendsWithASubtitleOnEveryTab(): void
+    {
+        $subtitle = 'Sales and demand over time, ABC classes, a 12-month projection, and sales and purchases by supplier.';
+        \CodeIgniter\I18n\Time::setTestNow('2026-12-02 10:00:00');
+        try {
+            foreach (['overview', 'products', 'abc', 'daily', 'projection', 'suppliers'] as $tab) {
+                $html = $this->owner('admin/trend-analysis?tab=' . $tab);
+                $x    = $this->html($html);
+
+                $this->assertStringContainsString('<title>Sales &amp; Demand Trends | RfourL</title>', $html, "{$tab}: <title>");
+                $this->assertSame('Sales & Demand Trends', trim($x->query('//div[contains(@class,"topbar")]/h1')->item(0)->textContent), "{$tab}: <h1>");
+                $this->assertStringContainsString('<span class="nav-label">Sales &amp; Demand Trends</span>', $html, "{$tab}: sidebar label");
+                $this->assertStringContainsString('data-tooltip="Sales &amp; Demand Trends"', $html, "{$tab}: collapsed-sidebar tooltip");
+                $this->assertStringNotContainsString('&amp;amp;', $html, "{$tab}: the & is escaped once, not twice");
+                $this->assertStringNotContainsString('Trend Analysis', $html, "{$tab}: the old name is gone");
+
+                // The subtitle is the first thing in the page body, right above the tab row.
+                $intro = $x->query('//div[contains(@class,"ta-page")]/p[contains(@class,"ta-intro")]');
+                $this->assertSame(1, $intro->length, "{$tab}: one subtitle");
+                $this->assertSame($subtitle, trim($intro->item(0)->textContent), "{$tab}: subtitle text");
+                $this->assertSame('ta-tabs', $x->query('//p[contains(@class,"ta-intro")]/following-sibling::*[1]')->item(0)->getAttribute('class'), "{$tab}: right above the tabs");
             }
         } finally {
             \CodeIgniter\I18n\Time::setTestNow();

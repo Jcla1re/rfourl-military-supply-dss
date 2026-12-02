@@ -91,12 +91,12 @@ $__unreadNotifications = (new \App\Models\NotificationModel())->unreadCount('Adm
                     <span class="nav-label">Reorder Alerts</span>
                 </a>
 
-                <a href="<?= site_url('admin/trend-analysis') ?>" class="nav-link <?= ($active ?? '') === 'trend_analysis' ? 'active' : '' ?>" data-tooltip="Trend Analysis">
+                <a href="<?= site_url('admin/trend-analysis') ?>" class="nav-link <?= ($active ?? '') === 'trend_analysis' ? 'active' : '' ?>" data-tooltip="Sales &amp; Demand Trends">
                     <span class="nav-icon">
                         <i class="bi bi-bar-chart-line icon-outline"></i>
                         <i class="bi bi-bar-chart-line-fill icon-fill"></i>
                     </span>
-                    <span class="nav-label">Trend Analysis</span>
+                    <span class="nav-label">Sales &amp; Demand Trends</span>
                 </a>
             </nav>
 

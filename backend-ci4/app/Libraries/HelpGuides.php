@@ -75,7 +75,7 @@ class HelpGuides
             [
                 'title' => 'Read the ABC classification',
                 'steps' => [
-                    'Open Trend Analysis in the menu and find the ABC classification card.',
+                    'Open Sales & Demand Trends in the menu and find the ABC classification card.',
                     'A: Group with the highest average demand · 95% availability target',
                     'B: Group with medium average demand · 90% availability target',
                     'C: Group with the lowest average demand · 85% availability target',

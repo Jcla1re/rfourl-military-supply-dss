@@ -82,14 +82,14 @@
     <?php if (! $summary): ?>
         <div class="ar-card">
             <h5 class="ar-title">Nothing to review</h5>
-            <p class="ar-desc">Nothing to remove yet. <?= help_tip('Old sales records', 'No sales records are older than ' . $years . ' years. They stay in Sales History and Trend Analysis until they pass that age.') ?></p>
+            <p class="ar-desc">Nothing to remove yet. <?= help_tip('Old sales records', 'No sales records are older than ' . $years . ' years. They stay in Sales History and Sales & Demand Trends until they pass that age.') ?></p>
         </div>
     <?php else: ?>
         <div class="ar-card">
             <h5 class="ar-title">Sales records older than <?= $years ?> years</h5>
             <p class="ar-desc">
                 These sales are dated before <strong><?= esc(date('F j, Y', strtotime($summary['cutoff']))) ?></strong>.
-                <?= help_tip('Until you remove them', 'They stay in Sales History and Trend Analysis.') ?>
+                <?= help_tip('Until you remove them', 'They stay in Sales History and Sales & Demand Trends.') ?>
             </p>
             <div class="ar-stats">
                 <div><span>Receipts</span><strong><?= number_format($summary['receipts']) ?></strong><?php if (($summary['voided'] ?? 0) > 0): ?><small> + <?= number_format($summary['voided']) ?> voided duplicate<?= $summary['voided'] === 1 ? '' : 's' ?> (not counted)</small><?php endif; ?></div>
@@ -123,7 +123,7 @@
             <span class="ar-badge is-2" aria-hidden="true">2</span>
             <div class="ar-step-body">
                 <h5 class="ar-title">Remove them from the system</h5>
-                <p class="ar-desc">Delete <?= number_format($summary['records'] ?? $summary['receipts']) ?> old receipts? This can't be undone. <?= help_tip('After you remove them', 'Trend Analysis and Top Sellers will no longer include these receipts.') ?></p>
+                <p class="ar-desc">Delete <?= number_format($summary['records'] ?? $summary['receipts']) ?> old receipts? This can't be undone. <?= help_tip('After you remove them', 'Sales & Demand Trends and Top Sellers will no longer include these receipts.') ?></p>
                 <p class="ar-unsaved" id="arUnsaved"<?= $savedCopy ? ' hidden' : '' ?>><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> You haven't saved a copy yet.</p>
                 <form method="post" action="<?= site_url('admin/archive/purge') ?>" id="arPurgeForm" autocomplete="off"
                       data-confirm="This permanently deletes <?= number_format($summary['records'] ?? $summary['receipts']) ?> sales records. It can't be undone."

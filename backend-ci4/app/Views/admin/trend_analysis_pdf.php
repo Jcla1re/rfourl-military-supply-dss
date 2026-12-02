@@ -14,7 +14,7 @@ $notFiltered = $scoped ? '<p class="note">Not filtered by item: this section sho
 <html>
 <head>
 <meta charset="utf-8">
-<title>Trend Analysis <?= esc($year) ?> | RfourL</title>
+<title>Sales &amp; Demand Trends Report <?= esc($year) ?> | RfourL</title>
 <style>
     @page { margin: 34px 36px 52px 36px; }
     body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1F2617; line-height: 1.45; }
@@ -67,7 +67,7 @@ $notFiltered = $scoped ? '<p class="note">Not filtered by item: this section sho
 </head>
 <body>
 
-<h1>Trend Analysis Report</h1>
+<h1>Sales &amp; Demand Trends Report</h1>
 <div class="store"><?= esc($r['header']['store']) ?></div>
 <table class="meta">
     <tr><td class="k">Year</td><td><?= esc($year) ?></td></tr>

@@ -87,7 +87,7 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
         $result = $this->pdf();
 
         $this->assertSame('application/pdf', $result['response']->getHeaderLine('Content-Type'));
-        $this->assertStringContainsString("trend-analysis-{$year}.pdf", $result['response']->getHeaderLine('Content-Disposition'));
+        $this->assertStringContainsString("sales-demand-trends-{$year}.pdf", $result['response']->getHeaderLine('Content-Disposition'));
 
         $data = $result['data'];
         foreach (['unitsYtd', 'unitsPrev', 'changePct', 'periodLabel', 'prevPeriodLabel', 'bestMonth', 'topItem'] as $key) {
@@ -115,7 +115,7 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
     {
         $html  = $this->pdf()['html'];
         $last = -1;
-        foreach (['Trend Analysis Report', '>Summary<', 'Items sold per month', 'What this shows', 'Weekly view', 'Projection for', 'Product performance', 'ABC classification (K-Means)', 'Top 5 items by sales share in each class', 'Daily demand', '>Notes<'] as $marker) {
+        foreach (['Sales &amp; Demand Trends Report', '>Summary<', 'Items sold per month', 'What this shows', 'Weekly view', 'Projection for', 'Product performance', 'ABC classification (K-Means)', 'Top 5 items by sales share in each class', 'Daily demand', '>Notes<'] as $marker) {
             $pos = strpos($html, $marker);
             $this->assertNotFalse($pos, "missing: {$marker}");
             $this->assertGreaterThan($last, $pos, "out of order: {$marker}");
@@ -247,7 +247,7 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
         $this->assertStringContainsString("Total (Jan 1 – Dec 31)", html_entity_decode($result['html']));
         $this->assertStringContainsString("Full year " . ($year - 1), $result['html']);
         $this->assertStringNotContainsString('still in progress', $result['html']);
-        $this->assertStringContainsString("trend-analysis-{$year}.pdf", $result['response']->getHeaderLine('Content-Disposition'));
+        $this->assertStringContainsString("sales-demand-trends-{$year}.pdf", $result['response']->getHeaderLine('Content-Disposition'));
     }
 
     public function testTheMonthlyTableHasBlankFutureMonthsAndDashesWhenLastYearIsZero(): void

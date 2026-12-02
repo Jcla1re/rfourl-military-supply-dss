@@ -1,7 +1,7 @@
-# RfourL Military Apparel — Probabilistic Decision Support System
+# RfourL Military Supply — Probabilistic Decision Support System
 
 A web-based Decision Support System (DSS) for procurement optimization and stock trend
-analysis at RfourL Military Apparel. Replaces manual logbook-based inventory tracking
+analysis at RfourL Military Supply. Replaces manual logbook-based inventory tracking
 with data-driven Reorder Point (ROP), Economic Order Quantity (EOQ), and ML-based
 inventory segmentation.
 

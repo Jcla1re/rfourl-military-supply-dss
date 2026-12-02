@@ -226,7 +226,7 @@ class TrendAnalysisController extends BaseController
 
         $data = [
             'projection' => $projection,
-            'title' => 'Trend Analysis',
+            'title' => 'Sales & Demand Trends',
             'active' => 'trend_analysis',
             'years' => $this->yearsWithSales(),
             'selectedYear' => $year,
@@ -304,7 +304,7 @@ class TrendAnalysisController extends BaseController
 
         return $this->response
             ->setHeader('Content-Type', 'application/pdf')
-            ->setHeader('Content-Disposition', 'attachment; filename="trend-analysis-' . $data['selectedYear'] . '.pdf"')
+            ->setHeader('Content-Disposition', 'attachment; filename="sales-demand-trends-' . $data['selectedYear'] . '.pdf"')
             ->setBody($dompdf->output());
     }
 
@@ -366,7 +366,7 @@ class TrendAnalysisController extends BaseController
         return $weeks;
     }
 
-    /** "RfourL Military Apparel · Trend Analysis 2026 · Page X of Y" at the foot of every page. */
+    /** "RfourL Military Supply · Sales & Demand Trends 2026 · Page X of Y" at the foot of every page. */
     private function addFooter(\Dompdf\Dompdf $dompdf, string $footer): void
     {
         $canvas  = $dompdf->getCanvas();
