@@ -29,7 +29,6 @@ $keepPer       = $tab === 'comparison' ? '?tab=comparison' : '?' . http_build_qu
 /* Top row: DSS results date (left), exports (right). */
 .pr-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .pr-top-left { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.pr-top .lt-back { margin-bottom: 0; } /* sits on the row, not above the page */
 .pr-date-chip {
     display: inline-flex; align-items: center; gap: 7px;
     padding: 6px 12px; border-radius: 999px; background: #EFECE4;
@@ -195,8 +194,6 @@ th[aria-sort="descending"] .pc-sort::after { content: ' ▼'; font-size: 10px; }
 
     <div class="pr-top">
         <div class="pr-top-left">
-        <?php // Same "← Back" button as the Log Transaction forms (.lt-back, admin-theme.css); back to Reorder Alerts, which opens this report. ?>
-        <a href="<?= site_url('admin/reorder-alerts') ?>" class="lt-back"><i class="bi bi-arrow-left"></i> Back</a>
         <?php // The date chip opens the same tooltip card as the (i) buttons (help-tip.js). ?>
         <span class="help-tip pr-date-chip" tabindex="0" role="note" aria-expanded="false"
               data-help-title="DSS results"

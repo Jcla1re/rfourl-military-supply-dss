@@ -71,7 +71,7 @@ final class ProcurementReportTest extends CIUnitTestCase
 
     // ------------------------------------------------------------ name, header, top row
 
-    /** The green header has no buttons (no Back either); Back sits in the content area instead. */
+    /** The green header has no buttons (no Back either). */
     public function testPageIsNamedProcurementReportWithOnlyTheTitleAndBellInTheHeader(): void
     {
         $html = $this->page();
@@ -86,26 +86,38 @@ final class ProcurementReportTest extends CIUnitTestCase
         $this->assertStringNotContainsString('Ordering Report', $html);
     }
 
-    public function testBackButtonLinksToReorderAlertsBeforeTheDateChip(): void
+    /** No page-level "← Back" (the sidebar opens Reorder Alerts): the top row starts with the date chip, on every tab. */
+    public function testNoBackButtonOnAnyTabAndTheDateChipStartsTheTopRow(): void
     {
-        $x    = $this->xpath($this->page());
-        $back = $x->query('//div[contains(@class,"main-scroll")]//a[contains(@class,"lt-back")]');
+        foreach (['?tab=suppliers', '?tab=items', '?tab=comparison', '?tab=best'] as $query) {
+            $x = $this->xpath($this->page($query));
 
-        $this->assertSame(1, $back->length, 'One Back button, in the content area.');
-        $link = $back->item(0);
-        $this->assertStringEndsWith('admin/reorder-alerts', $link->getAttribute('href'));
-        $this->assertSame('Back', trim($link->textContent));
-        $this->assertSame(1, $x->query('./i[contains(@class,"bi-arrow-left")]', $link)->length, 'The left arrow, as on Log Transaction.');
-        $this->assertSame(0, $x->query('//div[contains(@class,"topbar")]//a[contains(@class,"lt-back")]')->length, 'Not in the green header.');
+            $this->assertSame(0, $x->query('//a[contains(@class,"lt-back")]')->length, "{$query}: no Back button.");
+            $this->assertStringNotContainsString('admin/reorder-alerts', $x->query('//div[contains(@class,"main-scroll")]')->item(0)->C14N(), "{$query}: nothing in the content links back to Reorder Alerts.");
 
-        // Same row as the chip, before it: [← Back] [DSS results from …] … [Export PDF] [Export CSV].
-        $row = $x->query('//div[contains(@class,"pr-top")]')->item(0);
-        $this->assertSame($row, $link->parentNode->parentNode);
-        $next = $link->nextSibling;
-        while ($next !== null && ! $next instanceof \DOMElement) {
-            $next = $next->nextSibling;
+            // [DSS results from …] … [Export PDF] [Export CSV]: the chip is the left side's only element.
+            $left = $x->query('//div[contains(@class,"pr-top")]/div[contains(@class,"pr-top-left")]')->item(0);
+            $this->assertNotNull($left, $query);
+            $children = $x->query('./*', $left);
+            $this->assertSame(1, $children->length, "{$query}: only the date chip on the left.");
+            $this->assertStringContainsString('pr-date-chip', $children->item(0)->getAttribute('class'));
         }
-        $this->assertStringContainsString('pr-date-chip', $next->getAttribute('class'));
+    }
+
+    /** The drill-downs keep their own way back to their list. */
+    public function testDrillDownsKeepTheirOwnBackLinks(): void
+    {
+        $this->addSize('P-1', 'Pants', 'S', 9, 3);
+
+        $supplier = $this->xpath($this->page('?tab=suppliers&supplier=SUP-001'));
+        $this->assertSame(1, $supplier->query('//a[contains(@class,"lt-back")]')->length, 'Only the drill-down link.');
+        $this->assertStringContainsString('All suppliers', $supplier->query('//a[@id="spBack"]')->item(0)->textContent);
+        $this->assertStringContainsString('tab=suppliers', $supplier->query('//a[@id="spBack"]')->item(0)->getAttribute('href'));
+
+        $item = $this->xpath($this->page('?tab=best&item=P-1'));
+        $this->assertSame(1, $item->query('//a[contains(@class,"lt-back")]')->length, 'Only the drill-down link.');
+        $this->assertStringContainsString('All items', $item->query('//a[@id="bsBack"]')->item(0)->textContent);
+        $this->assertStringContainsString('tab=best', $item->query('//a[@id="bsBack"]')->item(0)->getAttribute('href'));
     }
 
     public function testBackButtonIsTheSharedLogTransactionStyle(): void
@@ -119,13 +131,12 @@ final class ProcurementReportTest extends CIUnitTestCase
         }
     }
 
-    public function testReorderAlertsButtonIsNamedProcurementReport(): void
+    public function testReorderAlertsHasNoProcurementReportButton(): void
     {
         $html = (string) $this->asOwner()->get('admin/reorder-alerts')->getBody();
 
-        $link = $this->xpath($html)->query('//a[contains(@class,"ra-report-btn")]')->item(0);
-        $this->assertSame('Procurement Report', trim($link->textContent));
-        $this->assertStringEndsWith('admin/procurement-report', $link->getAttribute('href'));
+        $this->assertSame(0, $this->xpath($html)->query('//a[contains(@class,"ra-report-btn")]')->length);
+        $this->assertSame(0, $this->xpath($html)->query('//div[contains(@class,"main-scroll")]//a[contains(@href,"admin/procurement-report")]')->length, 'Only the sidebar opens the report.');
     }
 
     public function testDateChipShowsTheLatestRunWithTheTooltipCard(): void

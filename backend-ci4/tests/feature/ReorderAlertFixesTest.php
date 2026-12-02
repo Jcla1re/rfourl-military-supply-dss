@@ -254,7 +254,7 @@ final class ReorderAlertFixesTest extends CIUnitTestCase
 
         $owner = $this->asOwner()->get('admin/reorder-alerts')->getBody();
         $this->assertStringNotContainsString('Last updated', $owner);
-        $this->assertStringContainsString('Procurement Report', $owner);
+        $this->assertStringContainsString('href="' . site_url('admin/procurement-report') . '" class="nav-link', $owner, 'The sidebar link to the Procurement Report.');
 
         $staff = $this->asStaff()->get('staff/reorder-alerts');
         $staff->assertOK();
