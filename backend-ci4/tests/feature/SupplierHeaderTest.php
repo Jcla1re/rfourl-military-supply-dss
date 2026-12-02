@@ -31,8 +31,10 @@ final class SupplierHeaderTest extends CIUnitTestCase
         $this->addSize('P-1', 'Tactical Pants', 'M', 4, 6);
         $this->openOrder('SO-0001', ['P-1'], date('Y-m-d', strtotime('+3 days')));
         $this->openOrder('SO-0002', ['P-1'], date('Y-m-d', strtotime('+5 days')), 'Preparing');
-        $this->openOrder('SO-0003', ['P-1'], date('Y-m-d', strtotime('-2 days')), 'Delivered');
-        $this->db->table('stock_order')->update(['actual_delivery_date' => date('Y-m-d', strtotime('-2 days'))], ['so_id' => 'SO-0003']);
+        // Delivered on the 1st of this month: inside "This Month" (from the 1st), "Last 3 Months" and "All Time"
+        // on any day. ("2 days ago" fell in last month on the 1st and 2nd.)
+        $this->openOrder('SO-0003', ['P-1'], date('Y-m-01'), 'Delivered');
+        $this->db->table('stock_order')->update(['actual_delivery_date' => date('Y-m-01')], ['so_id' => 'SO-0003']);
     }
 
     protected function tearDown(): void
