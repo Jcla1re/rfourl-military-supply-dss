@@ -62,7 +62,7 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
     /** @return array{data: array, html: string, response: \CodeIgniter\HTTP\ResponseInterface} */
     private function pdf(string $query = ''): array
     {
-        $response = $this->owner()->get('admin/trend-analysis/pdf' . $query)->response();
+        $response = $this->owner()->get('admin/trend-analysis/pdf' . $this->withYear($query))->response();
         $this->assertStringStartsWith('%PDF', $response->getBody());
 
         return ['response' => $response] + $this->views->rendered['admin/trend_analysis_pdf'];
@@ -70,14 +70,20 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
 
     private function page(string $query = ''): string
     {
-        return $this->owner()->get('admin/trend-analysis' . $query)->response()->getBody();
+        return $this->owner()->get('admin/trend-analysis' . $this->withYear($query))->response()->getBody();
+    }
+
+    /** The fixture's year (TrendFixture::$trendYear) unless the query names one, so the tests also pass in January. */
+    private function withYear(string $query): string
+    {
+        return str_contains($query, 'year=') ? $query : $query . ($query === '' ? '?' : '&') . 'year=' . $this->trendYear;
     }
 
     // ---------------------------------------------------------------- the route
 
     public function testTheRouteReturnsAPdfAndTheViewGetsTheSummaryMonthlyAndAbcData(): void
     {
-        $year   = (int) date('Y');
+        $year   = $this->trendYear;
         $result = $this->pdf();
 
         $this->assertSame('application/pdf', $result['response']->getHeaderLine('Content-Type'));
@@ -120,7 +126,7 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
 
     public function testTheHeaderAndSummaryHaveTheRightWords(): void
     {
-        $year = (int) date('Y');
+        $year = $this->trendYear;
         $html = $this->pdf()['html'];
 
         foreach (["Year</td><td>{$year}", 'All items', 'Data covers Jan 1', '(Philippine time)', 'Last recorded sale', "Items sold in {$year}", 'vs. same period last year', 'Best month', "Top item in {$year}"] as $text) {
@@ -230,7 +236,7 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
 
     public function testAPastYearIsComplete(): void
     {
-        $year   = (int) date('Y') - 1;
+        $year   = $this->trendYear - 1;
         $result = $this->pdf("?year={$year}");
         $d      = $result['data'];
 
@@ -266,7 +272,7 @@ final class TrendAnalysisPdfTest extends CIUnitTestCase
         }
 
         // A past year whose previous year has no sales: "–" for % change.
-        $past = $this->pdf('?year=' . ($year - 1))['data']['report']['monthly']['rows'];
+        $past = $this->pdf('?year=' . ($this->trendYear - 1))['data']['report']['monthly']['rows'];
         $this->assertSame('–', $past[0]['pct']);
     }
 
