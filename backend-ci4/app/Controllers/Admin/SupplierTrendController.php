@@ -1,0 +1,57 @@
+<?php
+
+namespace App\Controllers\Admin;
+
+use App\Controllers\BaseController;
+use App\Libraries\SupplierTrend;
+use App\Libraries\SupplierTrendPdfCharts;
+use App\Libraries\PdfCharts;
+use CodeIgniter\I18n\Time;
+
+/**
+ * Trend Analysis > Suppliers exports (B4): the PDF and the CSV of the window on screen (?group=&end=&supplier=).
+ * The tab itself is rendered by TrendAnalysisController::index(). Owner only (the admin route group's filter).
+ */
+class SupplierTrendController extends BaseController
+{
+    public function pdf()
+    {
+        $d = SupplierTrend::build(SupplierTrend::params($this->request->getGet()));
+
+        $labels = array_column($d['periods'], 'short');
+        $charts = [];
+        if ($d['single'] === null) {
+            $charts['sales'] = PdfCharts::dataUri(SupplierTrendPdfCharts::stackedColumns($labels, $d['sales_series'], ['soFar' => $d['so_far_index']]));
+            $charts['buy']   = PdfCharts::dataUri(SupplierTrendPdfCharts::stackedColumns($labels, $d['buy_series'], [
+                'soFar' => $d['so_far_index'], 'shadeUntil' => $d['shade_until'], 'shadeText' => $d['no_orders'],
+            ]));
+        } else {
+            $s               = $d['single'];
+            $charts['single'] = PdfCharts::dataUri(SupplierTrendPdfCharts::pairedColumns($labels, $s['sales'], $s['purchases'], SupplierTrend::SALES_COLOR, SupplierTrend::PURCHASES_COLOR, SupplierTrend::PLACEHOLDER_COLOR, ['soFar' => $d['so_far_index']]));
+        }
+
+        $options = new \Dompdf\Options();
+        $options->set('defaultFont', 'DejaVu Sans');
+        $options->set('isRemoteEnabled', false);
+
+        $dompdf = new \Dompdf\Dompdf($options);
+        $dompdf->setPaper('a4', 'portrait');
+        $dompdf->loadHtml(view('admin/trend_suppliers_pdf', ['d' => $d, 'charts' => $charts, 'generatedAt' => Time::now()->format('M j, Y g:i A')]));
+        $dompdf->render();
+
+        return $this->response
+            ->setHeader('Content-Type', 'application/pdf')
+            ->setHeader('Content-Disposition', 'attachment; filename="' . SupplierTrend::fileName($d, 'pdf') . '"')
+            ->setBody($dompdf->output());
+    }
+
+    public function csv()
+    {
+        $d = SupplierTrend::build(SupplierTrend::params($this->request->getGet()));
+
+        return $this->response
+            ->setHeader('Content-Type', 'text/csv; charset=utf-8')
+            ->setHeader('Content-Disposition', 'attachment; filename="' . SupplierTrend::fileName($d, 'csv') . '"')
+            ->setBody(SupplierTrend::csv($d));
+    }
+}

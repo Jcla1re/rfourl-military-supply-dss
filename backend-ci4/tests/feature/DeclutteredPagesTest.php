@@ -154,7 +154,7 @@ final class DeclutteredPagesTest extends CIUnitTestCase
         return $out;
     }
 
-    public function testTrendAnalysisHasFiveTabsAndOpensOnOverview(): void
+    public function testTrendAnalysisHasSixTabsAndOpensOnOverview(): void
     {
         $html = $this->owner('admin/trend-analysis');
         $x    = $this->html($html);
@@ -163,13 +163,13 @@ final class DeclutteredPagesTest extends CIUnitTestCase
         foreach ($x->query('//nav[contains(@class,"ta-tabs")]/a') as $a) {
             $tabs[trim($a->textContent)] = $a->getAttribute('href');
         }
-        $this->assertSame(['Overview', 'Products', 'ABC classification', 'Daily demand', 'Projection'], array_keys($tabs));
-        foreach (['overview', 'products', 'abc', 'daily', 'projection'] as $key) {
+        $this->assertSame(['Overview', 'Products', 'ABC classification', 'Daily demand', 'Projection', 'Suppliers'], array_keys($tabs));
+        foreach (['overview', 'products', 'abc', 'daily', 'projection', 'suppliers'] as $key) {
             $this->assertStringContainsString('tab=' . $key, implode(' ', $tabs));
         }
         $panels = $this->panels($html);
-        $this->assertSame(['overview', 'products', 'abc', 'projection', 'daily'], array_keys($panels));
-        $this->assertEquals(['overview' => false, 'products' => true, 'abc' => true, 'daily' => true, 'projection' => true], array_map(static fn ($p) => $p['hidden'], $panels));
+        $this->assertSame(['overview', 'products', 'abc', 'projection', 'daily', 'suppliers'], array_keys($panels));
+        $this->assertEquals(['overview' => false, 'products' => true, 'abc' => true, 'daily' => true, 'projection' => true, 'suppliers' => true], array_map(static fn ($p) => $p['hidden'], $panels));
         $this->assertStringContainsString('Items sold in', $panels['overview']['text'], 'The four cards.');
         $this->assertSame(4, $x->query('//section[@data-panel="overview"]//*[contains(@class,"ta-card")]')->length);
         $this->assertNotNull($x->query('//section[@data-panel="overview"]//canvas[@id="trendChart"]')->item(0), 'The monthly chart.');
@@ -190,6 +190,31 @@ final class DeclutteredPagesTest extends CIUnitTestCase
             $this->assertSame($tab, $x->query('//form[@id="taFilters"]/input[@name="tab"]')->item(0)->getAttribute('value'), 'Changing the year or item keeps the tab.');
         }
         $this->assertFalse($this->panels($this->owner('admin/trend-analysis?tab=nonsense'))['overview']['hidden'], 'An unknown tab opens Overview.');
+    }
+
+    public function testTheSuppliersTabHidesTheYearItemAndExportPdfOfTheHeader(): void
+    {
+        \CodeIgniter\I18n\Time::setTestNow('2026-12-02 10:00:00');
+        try {
+            $x = $this->html($this->owner('admin/trend-analysis?tab=suppliers'));
+            $this->assertFalse($this->panels($this->owner('admin/trend-analysis?tab=suppliers'))['suppliers']['hidden']);
+            $this->assertSame(0, $x->query('//form[@id="taFilters"]')->length, 'No header Year / Item / Export PDF on Suppliers.');
+            $this->assertSame(0, $x->query('//select[@name="year"]')->length);
+            $this->assertSame(0, $x->query('//input[@id="taItemSearch"]')->length);
+            $this->assertSame(0, $x->query('//a[contains(@href,"trend-analysis/pdf")]')->length);
+            $this->assertNotNull($x->query('//nav[contains(@class,"ta-tabs")]//a[@id="tsExportPdf"]')->item(0), 'Its own exports sit in the tab row.');
+            $this->assertNotNull($x->query('//nav[contains(@class,"ta-tabs")]//a[@id="tsExportCsv"]')->item(0));
+
+            foreach (['overview', 'products', 'abc', 'daily', 'projection'] as $tab) {
+                $x = $this->html($this->owner('admin/trend-analysis?tab=' . $tab));
+                $this->assertSame(1, $x->query('//form[@id="taFilters"]//select[@name="year"]')->length, "{$tab}: Year");
+                $this->assertSame(1, $x->query('//form[@id="taFilters"]//input[@id="taItemSearch"]')->length, "{$tab}: Item");
+                $this->assertSame(1, $x->query('//form[@id="taFilters"]//a[contains(@href,"trend-analysis/pdf")]')->length, "{$tab}: Export PDF");
+                $this->assertSame(0, $x->query('//a[@id="tsExportCsv"]')->length, "{$tab}: no Suppliers export");
+            }
+        } finally {
+            \CodeIgniter\I18n\Time::setTestNow();
+        }
     }
 
     public function testTheTabLinksKeepTheYearAndItem(): void

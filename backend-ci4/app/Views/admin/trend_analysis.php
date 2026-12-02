@@ -42,7 +42,7 @@ $selectedYear = (int) ($selectedYear ?? date('Y'));
 // Item picker labels: name, plus size when there is one, so same-name items
 // in different sizes can be told apart.
 // Tabs: kept in the URL (?tab=), together with the year and item filters.
-$taTabs = ['overview' => 'Overview', 'products' => 'Products', 'abc' => 'ABC classification', 'daily' => 'Daily demand', 'projection' => 'Projection'];
+$taTabs = ['overview' => 'Overview', 'products' => 'Products', 'abc' => 'ABC classification', 'daily' => 'Daily demand', 'projection' => 'Projection', 'suppliers' => 'Suppliers'];
 $tab    = (string) service('request')->getGet('tab');
 $tab    = isset($taTabs[$tab]) ? $tab : 'overview';
 $tabUrl = static fn(string $t): string => site_url('admin/trend-analysis') . '?' . http_build_query(array_filter(
@@ -80,6 +80,7 @@ foreach ($products as $p) {
 <?= $this->extend('layouts/admin_layout') ?>
 
 <?= $this->section('header_actions') ?>
+<?php if ($tab !== 'suppliers'): // the Suppliers tab has its own controls and exports ?>
 <form method="get" class="ta-filters" id="taFilters">
     <select name="year" class="form-select ta-year" onchange="this.form.submit()" aria-label="Year">
         <?php foreach (($years ?? []) as $y): ?>
@@ -103,6 +104,7 @@ foreach ($products as $p) {
         href="<?= site_url('admin/trend-analysis/pdf') . '?year=' . esc((string) ($selectedYear ?? date('Y'))) . '&item=' . esc((string) ($selectedItem ?? '')) ?>"><i
             class="bi bi-file-earmark-pdf"></i> Export PDF</a>
 </form>
+<?php endif; ?>
 <?= $this->endSection() ?>
 
 <?= $this->section('content') ?>
@@ -786,6 +788,7 @@ foreach ($products as $p) {
         <?php foreach ($taTabs as $key => $label): ?>
             <a href="<?= esc($tabUrl($key), 'attr') ?>" class="ta-tab<?= $tab === $key ? ' active' : '' ?>"<?= $tab === $key ? ' aria-current="page"' : '' ?>><?= esc($label) ?></a>
         <?php endforeach; ?>
+        <?php if ($tab === 'suppliers' && isset($supplierTrend)): ?><?= view('admin/_trend_suppliers', ['st' => $supplierTrend, 'part' => 'actions']) ?><?php endif; ?>
     </nav>
 
     <section class="ta-panel" data-panel="overview"<?= $tab === 'overview' ? '' : ' hidden' ?>>
@@ -1122,6 +1125,10 @@ foreach ($products as $p) {
         </div>
     </div>
     </section>
+
+    <section class="ta-panel" data-panel="suppliers"<?= $tab === 'suppliers' ? '' : ' hidden' ?>>
+        <?php if ($tab === 'suppliers' && isset($supplierTrend)): ?><?= view('admin/_trend_suppliers', ['st' => $supplierTrend, 'part' => 'panel']) ?><?php endif; ?>
+    </section>
 </div>
 
 <script src="/assets/js/count-up.js"></script>
@@ -1131,6 +1138,7 @@ foreach ($products as $p) {
     (function () {
         const search = document.getElementById('taItemSearch');
         const hidden = document.getElementById('taItemValue');
+        if (!search) return; // not on the Suppliers tab (no Year / Item filters there)
         const options = [...document.querySelectorAll('#taItemOptions option')];
         const original = search.value;
         search.addEventListener('change', () => {

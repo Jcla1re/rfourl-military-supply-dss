@@ -12,6 +12,9 @@ trait TrendFixture
 {
     private string $trendOriginalPrefix = '';
 
+    /** The fixture's "this year": the current year, or last year in January (see seedTrendFixture()). */
+    protected int $trendYear = 0;
+
     /** item_id => [name, size, class|null, avg daily demand, safety stock, units per sale] */
     private const TREND_ITEMS = [
         'P-01' => ['Patrol Shirt', 'M', 'A', 4.20, 18, 6],
@@ -83,8 +86,13 @@ trait TrendFixture
         }
 
         // Last year: every month. This year: January up to a few months ago, then nothing.
-        $thisYear   = (int) date('Y');
-        $lastMonth  = max(1, (int) date('n') - 3);
+        // In January this year has no finished month yet, so its sales would fall in the current month (some after
+        // today). Then the fixture moves back a year: its "this year" is last year, with sales up to September.
+        // TREND_FIXTURE_JANUARY=1 forces that layout on any day, to check it. Tests read the year from $trendYear.
+        $january         = (int) date('n') === 1 || getenv('TREND_FIXTURE_JANUARY') === '1';
+        $thisYear        = (int) date('Y') - ($january ? 1 : 0);
+        $lastMonth       = $january ? 9 : max(1, (int) date('n') - 3);
+        $this->trendYear = $thisYear;
         $seasonal   = [1, 1, 2, 2, 3, 2, 1, 1, 2, 3, 4, 5];
         $sell = function (string $date, array $lines) use ($price): void {
             $this->db->table('sales_transaction')->insert(['sale_date' => $date . ' 10:00:00']);
