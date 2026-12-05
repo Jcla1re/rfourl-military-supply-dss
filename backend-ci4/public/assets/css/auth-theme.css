@@ -224,7 +224,9 @@ body.auth-body {
 .auth-alert.is-error { background: #FBEAE8; border: 1px solid #EBB9B3; color: #8A1F16; }
 .auth-alert.is-success { background: #E4F2E0; border: 1px solid #B8D9AE; color: #2f6431; }
 .auth-notice { background: #fdf3d6; border: 1px solid #e6cf8a; color: #6b5510; border-radius: var(--radius-control); padding: 0.6rem 0.8rem; font-size: 0.85rem; margin-bottom: 1rem; }
-.auth-tries { margin-top: 4px; font-size: 0.8rem; font-weight: 500; opacity: 0.9; }
+/* Sign-in page only: the red box's message (medium) and the tries-left line under it, the same size. */
+.auth-alert-main { font-weight: 500; }
+.auth-tries { margin-top: 4px; font-size: 0.875rem; font-weight: 400; }
 .split-body .idle-test-mode { margin: 0 0 18px !important; max-width: none !important; }
 .auth-use-suggestion {
     margin-left: 8px; border: 1px solid currentColor; background: transparent; color: inherit;

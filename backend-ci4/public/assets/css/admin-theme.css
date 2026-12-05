@@ -594,15 +594,6 @@ body {
     justify-content: center;
 }
 
-/* Reorder Alerts' SVG draws in the middle 512 of its 640 viewBox (80%), so at 22.5px its drawing is
-   18px, as big as the font icons; the negative margin keeps its box at 18px so every row is the same height. */
-.sidebar .nav-link .nav-icon svg {
-    width: 1.40625rem;
-    height: 1.40625rem;
-    margin: -0.140625rem;
-    flex-shrink: 0;
-}
-
 .sidebar .nav-link .icon-fill {
     display: none;
 }
@@ -613,6 +604,11 @@ body {
 
 .sidebar .nav-link.active .icon-fill {
     display: inline-block;
+}
+
+/* Font icons with no "-fill" version (Reorder Alerts, Suppliers): the active copy drawn bolder. */
+.sidebar .nav-link .icon-fill.icon-bold {
+    -webkit-text-stroke: .5px currentColor;
 }
 
 .sidebar .nav-link .nav-icon-badge {
@@ -714,8 +710,8 @@ body {
     padding: 0.35rem;
 }
 
-/* Owner footer (admin layout): initials avatar (as on My Profile, 36px) and the name on one line,
-   cut with an ellipsis (the full name is in its title). Staff and Supplier keep the person icon. */
+/* Sidebar footer (Owner, Staff, Supplier layouts): initials avatar (as on My Profile, 36px; the Supplier's
+   shows its company initials) and the name on one line, cut with an ellipsis (the full name is in its title). */
 .sidebar .user-avatar {
     width: 36px; height: 36px; flex-shrink: 0; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
