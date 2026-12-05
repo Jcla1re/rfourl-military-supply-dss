@@ -1041,7 +1041,7 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
     </section>
 
     <section class="ta-panel" data-panel="projection"<?= $tab === 'projection' ? '' : ' hidden' ?>>
-        <?php if ($tab === 'projection' && isset($orders)): ?><?= view('admin/_trend_projection', ['projection' => $projection, 'orders' => $orders, 'projScope' => $projScope, 'projSuppliers' => $projSuppliers, 'realSalesNote' => $realSalesNote, 'itemPicker' => $itemPicker, 'part' => 'panel']) ?><?php endif; ?>
+        <?php if ($tab === 'projection' && isset($orders)): ?><?= view('admin/_trend_projection', ['projection' => $projection, 'orders' => $orders, 'projScope' => $projScope, 'projSuppliers' => $projSuppliers, 'realSalesNote' => $realSalesNote, 'validation' => $validation, 'itemPicker' => $itemPicker, 'part' => 'panel']) ?><?php endif; ?>
     </section>
 
     <section class="ta-panel" data-panel="daily"<?= $tab === 'daily' ? '' : ' hidden' ?>>
@@ -1347,17 +1347,21 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
     initCountUp('.ta-card [data-count]');
 
     // ---- Projection tab: expected items sold per month, next 12 months (plain averages of past years) ------------
+    // The shaded band is the Monte Carlo 80% range; the tooltip also gives the lowest and highest of the base years.
     (function () {
         const canvas = document.getElementById('projectionChart');
         if (!canvas || canvas.closest('[hidden]')) return;
         const proj = <?= json_encode($projection ?? null, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const ranges = <?= json_encode($validation['ranges'] ?? [], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const rangeName = <?= json_encode($validation['rangeName'] ?? '', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) ?>;
+        const edge = (key) => proj.labels.map((_, i) => ranges[i] ? ranges[i][key] : null);
         new Chart(canvas, {
             type: 'line',
             data: {
                 labels: proj.labels,
                 datasets: [
-                    { label: 'Lowest of past years', data: proj.min, borderWidth: 0, pointRadius: 0, fill: false, order: 4 },
-                    { label: 'Range of past years (lowest to highest)', data: proj.max, borderWidth: 0, pointRadius: 0, backgroundColor: 'rgba(113, 170, 96, 0.22)', fill: '-1', order: 3 },
+                    { label: 'Low end of the 80% range', data: edge('low80'), borderWidth: 0, pointRadius: 0, fill: false, order: 4 },
+                    { label: rangeName, data: edge('high80'), borderWidth: 0, pointRadius: 0, backgroundColor: 'rgba(113, 170, 96, 0.22)', fill: '-1', order: 3 },
                     { label: proj.seriesName, data: proj.projection, borderColor: '#2F5A27', borderDash: [6, 5], borderWidth: 2.5, backgroundColor: '#2F5A27', pointRadius: 3, tension: 0.2, order: 1 },
                     { label: proj.lastYearName, data: proj.lastYear, borderColor: '#b9791f', backgroundColor: '#b9791f', borderWidth: 2.5, pointRadius: 3, tension: 0.2, spanGaps: false, order: 2 }
                 ]
@@ -1368,7 +1372,18 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
                 interaction: { mode: 'index', intersect: false },
                 plugins: {
                     legend: { position: 'top', align: 'start', labels: { boxWidth: 24, filter: (item) => item.datasetIndex !== 0 } },
-                    tooltip: { filter: (item) => item.datasetIndex !== 0 }
+                    tooltip: {
+                        filter: (item) => item.datasetIndex !== 0,
+                        callbacks: {
+                            label: (item) => {
+                                const i = item.dataIndex;
+                                if (item.datasetIndex !== 1) return item.dataset.label + ': ' + item.formattedValue;
+                                const lines = [rangeName + ': ' + ranges[i].low80 + ' to ' + ranges[i].high80];
+                                if (proj.min[i] !== null) lines.push('Past years, lowest to highest: ' + proj.min[i] + ' to ' + proj.max[i]);
+                                return lines;
+                            }
+                        }
+                    }
                 },
                 scales: { y: { beginAtZero: true, grid: { color: '#eee' }, ticks: { precision: 0 } }, x: { grid: { display: false } } }
             }

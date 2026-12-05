@@ -12,7 +12,8 @@ use CodeIgniter\I18n\Time;
  *  - The months: the 12 months starting next month (from RealSales::today(): Time::now() in the app timezone). The current month is projected too (not
  *    drawn): the order suggestions need it for the rest of this month.
  *  - Each target month is the average of the same month over the last 3 complete years before the target month's
- *    own year. The band is the lowest and highest of those years.
+ *    own year. The lowest and highest of those years are kept too. (The chart's band is the Monte Carlo range from
+ *    App\Libraries\ProjectionValidation, which only reads the projection.)
  *  - Real sales only (App\Libraries\RealSales): not voided, and not in the gap between the official history end and
  *    the start of real use.
  *  - A month does not count when the shop has no real sales in it, when it is before the first or after the last
@@ -29,7 +30,7 @@ class DemandProjection
     public const MONTH_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
     public const METHOD = 'Each month is the average of the same month in the last 3 complete years that have real sales for it '
-        . '(partial months, months with no recorded sales and test-sale months are left out); the band runs from the lowest to the highest of those years.';
+        . '(partial months, months with no recorded sales and test-sale months are left out).';
 
     public const SERIES_NAME = 'Projection (average of past years)';
 
@@ -265,7 +266,7 @@ class DemandProjection
     }
 
     /** The scope's filter on a sales_item si query. */
-    private static function scopeFilter(\CodeIgniter\Database\BaseBuilder $builder, array $scope): void
+    public static function scopeFilter(\CodeIgniter\Database\BaseBuilder $builder, array $scope): void
     {
         switch ($scope['type'] ?? 'all') {
             case 'item':

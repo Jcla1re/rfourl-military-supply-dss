@@ -70,6 +70,7 @@ $routes->group('admin', ['namespace' => 'App\Controllers\Admin', 'filter' => 'ro
     $routes->get('trend-analysis', 'TrendAnalysisController::index');
     $routes->get('trend-analysis/pdf', 'TrendAnalysisController::pdf');
     $routes->get('trend-analysis/projection/csv', 'TrendAnalysisController::projectionCsv'); // Projection tab: order suggestions (B5)
+    $routes->get('trend-analysis/projection/validation/csv', 'TrendAnalysisController::validationCsv'); // Projection tab: backtest + Monte Carlo table
     $routes->get('trend-analysis/suppliers/pdf', 'SupplierTrendController::pdf');
     $routes->get('trend-analysis/suppliers/csv', 'SupplierTrendController::csv');
 
