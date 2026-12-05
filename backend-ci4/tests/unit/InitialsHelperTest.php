@@ -14,6 +14,7 @@ final class InitialsHelperTest extends CIUnitTestCase
         $this->assertSame('RO', initials('Real Owner'));
         $this->assertSame('JD', initials('juan dela cruz Diaz'), 'first and last word only, upper case');
         $this->assertSame('RO', initials('  Real   Owner  '), 'extra spaces');
+        $this->assertSame('S1', initials('Staff Cashier 1'), 'a number as the last word counts');
     }
 
     public function testSingleLetterMiddleWordsAreSkipped(): void
