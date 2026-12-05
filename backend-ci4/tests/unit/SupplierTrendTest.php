@@ -184,7 +184,7 @@ final class SupplierTrendTest extends CIUnitTestCase
 
         $csv = array_map('str_getcsv', array_filter(explode("\n", trim(substr(SupplierTrend::csv($d), 3)))));
         $nov = array_values(array_filter($csv, static fn ($l) => $l[0] === '2026-11-01' && $l[2] === 'Unknown supplier (SUP-GONE)'));
-        $this->assertSame([['2026-11-01', '2026-11-30', 'Unknown supplier (SUP-GONE)', 'no', 'no', '0', '0.00', '3', '30.00', '1']], $nov);
+        $this->assertSame([['2026-11-01', '2026-11-30', 'Unknown supplier (SUP-GONE)', 'no', 'no', '0', '0.00', '3', '30.00', '1', '', '', '']], $nov, 'No sample loaded: the sample_* columns are empty.');
     }
 
     public function testSafeDefusesFormulasAfterLeadingWhitespaceToo(): void

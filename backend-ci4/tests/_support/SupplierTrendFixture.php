@@ -42,17 +42,31 @@ trait SupplierTrendFixture
         $make('sales_transaction', ['sales_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'receipt_no' => $str, 'or_number' => $str, 'user_id' => $int, 'sale_date' => $when, 'payment_method' => $str, 'cash_amount' => $real, 'gcash_amount' => $real, 'gcash_reference_no' => $str, 'subtotal' => $real, 'discount' => $real, 'total_amount' => $real] + SalesVoidColumns::FIELDS, 'sales_id');
         $make('sales_item', ['sales_item_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'sales_id' => $int, 'item_id' => $str, 'quantity_sold' => $int, 'selling_price' => $real, 'unit_cost' => ['type' => 'REAL', 'null' => true], 'is_bulk' => ['type' => 'INTEGER', 'default' => 0]], 'sales_item_id');
         $make('inventory_log', ['log_id' => ['type' => 'INTEGER', 'auto_increment' => true], 'item_id' => $str, 'user_id' => $int, 'log_type' => $str, 'quantity_changed' => $int, 'stock_after_change' => $int, 'reference_so_id' => $str, 'notes' => $str, 'timestamp' => $when], 'log_id');
-        $make('app_settings', ['key' => $str, 'value' => $str], 'key');
+        // The real columns (AppSettingModel): RealSales::settings() reads 'Official history ends' from here.
+        $make('app_settings', ['setting_key' => ['type' => 'VARCHAR', 'constraint' => 100], 'setting_value' => ['type' => 'TEXT', 'null' => true], 'updated_by' => $int, 'updated_at' => $when], 'setting_key');
         // MySQL's DATE_FORMAT / YEAR / MONTH, which the rest of Trend Analysis uses, for SQLite.
         $this->db->connID->createFunction('DATE_FORMAT', static fn ($date, $format) => $format === '%Y-%m' ? substr((string) $date, 0, 7) : (string) $date);
         $this->db->connID->createFunction('YEAR', static fn ($date) => $date === null ? null : (int) substr((string) $date, 0, 4));
         $this->db->connID->createFunction('MONTH', static fn ($date) => $date === null ? null : (int) substr((string) $date, 5, 2));
     }
 
+    /** The sample purchase tables, made by the REAL migration (CreateSamplePurchases). Dropped by tearDownSupplierTrend(). */
+    protected function stSampleTables(): void
+    {
+        require_once APPPATH . 'Database/Migrations/2026-12-06-100000_CreateSamplePurchases.php';
+        (new \App\Database\Migrations\CreateSamplePurchases())->up();
+    }
+
+    protected function stSetting(string $key, ?string $value): void
+    {
+        $this->db->table('app_settings')->where('setting_key', $key)->delete();
+        $this->db->table('app_settings')->insert(['setting_key' => $key, 'setting_value' => $value]);
+    }
+
     protected function tearDownSupplierTrend(): void
     {
         $forge = \Config\Database::forge();
-        foreach (['sales_transaction', 'sales_item', 'inventory_log', 'app_settings'] as $t) {
+        foreach (['sales_transaction', 'sales_item', 'inventory_log', 'app_settings', 'sample_purchase_lines', 'sample_purchase_receipts'] as $t) {
             $forge->dropTable($t, true);
         }
         $this->tearDownReorderFixture();
@@ -73,7 +87,7 @@ trait SupplierTrendFixture
     /**
      * A sale. $lines: [item_id, qty, price]. The total is the lines' amount minus $discount, unless $total is given.
      */
-    protected function stSale(string $when, array $lines, float $discount = 0.0, ?float $total = null, bool $voided = false): int
+    protected function stSale(string $when, array $lines, float $discount = 0.0, ?float $total = null, bool $voided = false, bool $bulk = false): int
     {
         $gross = array_sum(array_map(static fn ($l) => $l[1] * $l[2], $lines));
         $total ??= round($gross - $discount, 2);
@@ -84,7 +98,7 @@ trait SupplierTrendFixture
         ]);
         $id = (int) $this->db->insertID();
         foreach ($lines as [$item, $qty, $price]) {
-            $this->db->table('sales_item')->insert(['sales_id' => $id, 'item_id' => $item, 'quantity_sold' => $qty, 'selling_price' => $price]);
+            $this->db->table('sales_item')->insert(['sales_id' => $id, 'item_id' => $item, 'quantity_sold' => $qty, 'selling_price' => $price, 'is_bulk' => $bulk ? 1 : 0]);
         }
 
         return $id;

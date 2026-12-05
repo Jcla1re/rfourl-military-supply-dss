@@ -22,12 +22,19 @@ class SupplierTrendController extends BaseController
         $charts = [];
         if ($d['single'] === null) {
             $charts['sales'] = PdfCharts::dataUri(SupplierTrendPdfCharts::stackedColumns($labels, $d['sales_series'], ['soFar' => $d['so_far_index']]));
-            $charts['buy']   = PdfCharts::dataUri(SupplierTrendPdfCharts::stackedColumns($labels, $d['buy_series'], [
-                'soFar' => $d['so_far_index'], 'shadeUntil' => $d['shade_until'], 'shadeText' => $d['no_orders'],
+            // Real purchases solid, the SAMPLE purchase history hatched on top (same supplier colour), one legend entry for it.
+            $sample          = array_map(static fn ($s) => ['hatch' => true] + $s, $d['buy_sp_series']);
+            $charts['buy']   = PdfCharts::dataUri(SupplierTrendPdfCharts::stackedColumns($labels, array_merge($d['buy_series'], $sample), [
+                'soFar' => $d['so_far_index'], 'shadeFrom' => $d['shade_from'], 'shadeUntil' => $d['shade_until'], 'shadeText' => $d['shade_text'],
+                // The sample's legend entry only when the window has sample purchases (legends only with data).
+                'legendExtra' => $d['sample']['on'] && $d['buy_sp_series'] !== [] ? [['name' => $d['sample']['legend'], 'color' => '#5C6152', 'hatch' => true]] : [],
             ]));
         } else {
             $s               = $d['single'];
-            $charts['single'] = PdfCharts::dataUri(SupplierTrendPdfCharts::pairedColumns($labels, $s['sales'], $s['purchases'], SupplierTrend::SALES_COLOR, SupplierTrend::PURCHASES_COLOR, SupplierTrend::PLACEHOLDER_COLOR, ['soFar' => $d['so_far_index']]));
+            $charts['single'] = PdfCharts::dataUri(SupplierTrendPdfCharts::pairedColumns($labels, $s['sales'], $s['purchases'], SupplierTrend::SALES_COLOR, SupplierTrend::PURCHASES_COLOR, SupplierTrend::PLACEHOLDER_COLOR, [
+                'soFar' => $d['so_far_index'], 'purchasesSp' => $d['sample']['on'] && $s['orders_sp'] > 0 ? $s['purchases_sp'] : null, 'sampleLabel' => $d['sample']['legend'],
+                'sampleOn' => $d['sample']['on'], 'emptyText' => 'No sales or purchases in this window',
+            ]));
         }
 
         $options = new \Dompdf\Options();

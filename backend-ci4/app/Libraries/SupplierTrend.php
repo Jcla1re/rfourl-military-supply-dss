@@ -19,6 +19,10 @@ use CodeIgniter\I18n\Time;
  *  Periods    ISO weeks (Mon-Sun) and months from AccountingReports::bucketKey() / buckets(); years here.
  *  Orders     start at MIN(stock_order.order_date) in this database (any status). Periods that end before it
  *             have no purchase figure ("No orders recorded before ..."), not 0.
+ *  Sample     when a SAMPLE purchase history is loaded and still matches the sales it was built from
+ *             (App\Libraries\SamplePurchases::status()), its receipts are added SEPARATELY (units_sp / cents_sp /
+ *             orders_sp, buy_sp_series): never into a real figure. Only the periods wholly between the sample's
+ *             end date and the first order are then shaded (the gap).
  *
  * "Today" always comes from Time::now() (Asia/Manila) or is passed in, never from date(), so Time::setTestNow()
  * freezes it. sales() / purchases() are the reusable calculations (B5 builds on sales()).
@@ -52,9 +56,13 @@ class SupplierTrend
     public const SALES_COLOR       = '#71AA60';
     public const PURCHASES_COLOR   = '#26331F';
     public const PLACEHOLDER_COLOR = '#E4E1D8';
+    /** Charts never scale below this (pesos): an empty window gets a normal axis, not ₱0.015 or ₱1. */
+    public const MIN_AXIS          = 1000;
 
     public const SALES_CAPTION     = "Grouped by each item's main supplier today. If an item's supplier changed, all its sales count under the current one. A sale's discount is shared across its items by amount.";
     public const PURCHASES_CAPTION = 'Delivered orders only, by the date they were received, at the price paid.';
+    /** The purchases chart's caption while a sample purchase history is shown. */
+    public const PURCHASES_CAPTION_SAMPLE = 'Real: delivered orders, by the date received, at the price paid. Sample (hatched): reconstructed purchase history, prepared by the researchers.';
     public const FOOTNOTE          = 'Sales are at selling price after discounts; purchases at the price paid. The difference is not profit. Order lines and supplier performance:';
 
     // ------------------------------------------------------------------ today and dates
@@ -559,6 +567,8 @@ class SupplierTrend
         $g         = $p['group'];
         $firstSale = self::firstSale();
         $ordersAt  = self::ordersStart();
+        $sampleSt  = SamplePurchases::status();
+        $sampleOn  = $sampleSt['fresh'];
         $suppliers = self::suppliers();
         $w         = self::window($g, $p['end'], $today, $firstSale);
         $cmp       = self::comparison($w, $today);
@@ -569,14 +579,16 @@ class SupplierTrend
         // One sales query over the window and the range it is compared with; one purchases query over the window.
         $lines   = self::saleLines(min($w['from'], $cmp['from'], $cmp['cur_from']), $w['to']);
         $orders  = self::receivedOrders($w['from'], $w['to']);
+        $spOrders = $sampleOn ? SamplePurchases::receivedReceipts($w['from'], $w['to'], $sampleSt) : [];
         $keys    = array_column($periods, 'key');
         $keyIdx  = array_flip($keys);
 
         $rows = [];   // supplier key => totals for the table
-        $row  = static fn (): array => ['units' => 0, 'cents' => 0, 'cmp_cur' => 0, 'cmp_prev' => 0, 'units_in' => 0, 'cents_in' => 0, 'orders' => [], 'last' => null, 'per' => [], 'per_in' => []];
+        $row  = static fn (): array => ['units' => 0, 'cents' => 0, 'cmp_cur' => 0, 'cmp_prev' => 0, 'units_in' => 0, 'cents_in' => 0, 'orders' => [], 'last' => null, 'per' => [], 'per_in' => [],
+            'units_sp' => 0, 'cents_sp' => 0, 'orders_sp' => [], 'last_sp' => null, 'per_sp' => []];
         $tot  = $row();
         $cells = []; // supplier key => period key => units / cents sold and received, orders (the CSV)
-        $cell  = ['units' => 0, 'cents' => 0, 'units_in' => 0, 'cents_in' => 0, 'orders' => 0];
+        $cell  = ['units' => 0, 'cents' => 0, 'units_in' => 0, 'cents_in' => 0, 'orders' => 0, 'units_sp' => 0, 'cents_sp' => 0, 'orders_sp' => 0];
 
         foreach ($lines as $l) {
             $s = $l['supplier'];
@@ -625,6 +637,25 @@ class SupplierTrend
             $tot['orders'][$o['so_id']] = true;
             $tot['last']      = max($tot['last'] ?? '', $o['date']);
         }
+        // Sample receipts: their own sums, never added to a real one.
+        foreach ($spOrders as $o) {
+            $s = $o['supplier'];
+            $k = self::periodStart($o['date'], $g);
+            $rows[$s] ??= $row();
+            $rows[$s]['units_sp'] += $o['units'];
+            $rows[$s]['cents_sp'] += $o['cents'];
+            $rows[$s]['orders_sp'][$o['so_id']] = true;
+            $rows[$s]['last_sp']   = max($rows[$s]['last_sp'] ?? '', $o['date']);
+            $rows[$s]['per_sp'][$k] = ($rows[$s]['per_sp'][$k] ?? 0) + $o['cents'];
+            $cells[$s][$k] ??= $cell;
+            $cells[$s][$k]['units_sp'] += $o['units'];
+            $cells[$s][$k]['cents_sp'] += $o['cents'];
+            $cells[$s][$k]['orders_sp']++;
+            $tot['units_sp'] += $o['units'];
+            $tot['cents_sp'] += $o['cents'];
+            $tot['orders_sp'][$o['so_id']] = true;
+            $tot['last_sp']   = max($tot['last_sp'] ?? '', $o['date']);
+        }
 
         $meta = static function (string $key) use ($suppliers, $colours): array {
             if ($key === self::NONE_KEY) {
@@ -640,7 +671,7 @@ class SupplierTrend
         // ---- the table: every supplier with sales or purchases in the window
         $table = [];
         foreach ($rows as $key => $r) {
-            if ($r['cents'] === 0 && $r['units'] === 0 && $r['cents_in'] === 0 && $r['orders'] === []) {
+            if ($r['cents'] === 0 && $r['units'] === 0 && $r['cents_in'] === 0 && $r['orders'] === [] && $r['orders_sp'] === []) {
                 continue;
             }
             $table[] = $meta((string) $key) + [
@@ -654,22 +685,35 @@ class SupplierTrend
                 'last'        => $r['last'],
                 'per'         => $r['per'],
                 'per_in'      => $r['per_in'],
+                'units_sp'    => $r['units_sp'],
+                'cents_sp'    => $r['cents_sp'],
+                'orders_sp'   => count($r['orders_sp']),
+                'last_sp'     => $r['last_sp'],
+                'per_sp'      => $r['per_sp'],
             ];
         }
-        usort($table, static fn ($a, $b) => [$a['key'] === self::NONE_KEY, $b['cents'], $b['cents_in'], strtolower($a['name'])]
-            <=> [$b['key'] === self::NONE_KEY, $a['cents'], $a['cents_in'], strtolower($b['name'])]);
+        usort($table, static fn ($a, $b) => [$a['key'] === self::NONE_KEY, $b['cents'], $b['cents_in'], $b['cents_sp'], strtolower($a['name'])]
+            <=> [$b['key'] === self::NONE_KEY, $a['cents'], $a['cents_in'], $a['cents_sp'], strtolower($b['name'])]);
 
-        // ---- shading: periods that end before the first order (all of them when there is no order)
+        // ---- shading: periods that end before the first order (all of them when there is no order). With a sample
+        // purchase history loaded: only the periods wholly inside the gap between its end date and the first order.
+        $fmt    = static fn (string $d): string => (new \DateTimeImmutable($d))->format('M j, Y');
+        $gapFrom = $sampleOn ? $sampleSt['end'] : null;
         $shaded = [];
         foreach ($periods as $i => $per) {
-            $shaded[$i] = $ordersAt === null || $per['end'] < $ordersAt;
+            $shaded[$i] = $gapFrom !== null
+                ? $per['start'] > $gapFrom && ($ordersAt === null || $per['end'] < $ordersAt)
+                : $ordersAt === null || $per['end'] < $ordersAt;
         }
-        $noOrdersText = $ordersAt === null ? 'No orders recorded yet' : 'No orders recorded before ' . (new \DateTimeImmutable($ordersAt))->format('M j, Y');
+        $noOrdersText = $ordersAt === null ? 'No orders recorded yet' : 'No orders recorded before ' . $fmt($ordersAt);
+        $shadeText    = $gapFrom === null ? $noOrdersText
+            : ($ordersAt === null ? 'No purchase records after ' . $fmt($gapFrom) : 'No purchase records between ' . $fmt($gapFrom) . ' and ' . $fmt($ordersAt));
 
         // ---- chart series (top 6 by all-time sales, then Other suppliers, then No main supplier)
         $order = array_merge(array_keys($colours), [self::OTHER_KEY, self::NONE_KEY]);
         $salesSeries = [];
         $buySeries   = [];
+        $spSeries    = [];
         foreach ($table as $r) {
             $sk = $r['series'];
             foreach ($r['per'] as $k => $c) {
@@ -680,6 +724,11 @@ class SupplierTrend
             foreach ($r['per_in'] as $k => $c) {
                 if (isset($keyIdx[$k]) && $sk !== self::NONE_KEY) {
                     $buySeries[$sk][$keyIdx[$k]] = ($buySeries[$sk][$keyIdx[$k]] ?? 0) + $c;
+                }
+            }
+            foreach ($r['per_sp'] as $k => $c) {
+                if (isset($keyIdx[$k]) && $sk !== self::NONE_KEY) {
+                    $spSeries[$sk][$keyIdx[$k]] = ($spSeries[$sk][$keyIdx[$k]] ?? 0) + $c;
                 }
             }
         }
@@ -711,11 +760,14 @@ class SupplierTrend
             $r     = $rows[$p['supplier']] ?? $row();
             $sales = [];
             $buys  = [];
+            $spBuys = [];
             foreach ($keys as $i => $k) {
-                $sales[] = round(($r['per'][$k] ?? 0) / 100, 2);
-                $buys[]  = $shaded[$i] ? null : round(($r['per_in'][$k] ?? 0) / 100, 2);
+                $sales[]  = round(($r['per'][$k] ?? 0) / 100, 2);
+                $buys[]   = $shaded[$i] ? null : round(($r['per_in'][$k] ?? 0) / 100, 2);
+                $spBuys[] = $shaded[$i] ? null : round(($r['per_sp'][$k] ?? 0) / 100, 2);
             }
-            $single = $m + ['sales' => $sales, 'purchases' => $buys, 'cents' => $r['cents'], 'cents_in' => $r['cents_in'], 'units' => $r['units'], 'units_in' => $r['units_in'], 'orders' => count($r['orders'])];
+            $single = $m + ['sales' => $sales, 'purchases' => $buys, 'purchases_sp' => $spBuys, 'cents' => $r['cents'], 'cents_in' => $r['cents_in'], 'units' => $r['units'], 'units_in' => $r['units_in'], 'orders' => count($r['orders']),
+                'cents_sp' => $r['cents_sp'], 'units_sp' => $r['units_sp'], 'orders_sp' => count($r['orders_sp'])];
         }
 
         // ---- cards
@@ -746,12 +798,17 @@ class SupplierTrend
                 $soFar = $i;
             }
         }
-        $lastShaded = -1;
+        $lastShaded  = -1;
+        $firstShaded = -1;
         foreach ($shaded as $i => $s) {
             if ($s) {
                 $lastShaded = $i;
+                $firstShaded = $firstShaded < 0 ? $i : $firstShaded;
             }
         }
+
+        // ---- the check: real purchases here = the Purchases Journal for the same days (sample never included)
+        $journalCents = (int) round(AccountingReports::purchasesJournal($w['from'], $w['to'])['total']['amount'] * 100);
 
         return [
             'params'        => $p,
@@ -763,19 +820,37 @@ class SupplierTrend
             'so_far_index'  => $soFar,
             'shaded'        => array_values($shaded),
             'shade_until'   => $lastShaded,
+            'shade_from'    => $firstShaded,
+            'shade_text'    => $shadeText,
             'orders_start'  => $ordersAt,
             'first_sale'    => $firstSale,
             'no_orders'     => $noOrdersText,
+            'sample'        => [
+                'on'     => $sampleOn,
+                'stale'  => $sampleSt['loaded'] && ! $sampleOn,
+                'end'    => $sampleSt['end'],
+                'legend' => SamplePurchases::LEGEND,
+                'note'   => sprintf(SamplePurchases::NOTE, $ordersAt === null ? '(none recorded yet)' : $fmt($ordersAt)),
+                'stale_text' => 'The sample purchase history is hidden: the official sales it was reconstructed from have changed since it was made. It needs to be loaded again (php spark sample-purchases load).',
+                // Whole sample period (first sale to the end date), whatever the window; this supplier's numbers in the one-supplier view.
+                'stock'   => $stock = $sampleOn ? SamplePurchases::stockCheck($p['supplier'] !== 'all' ? $p['supplier'] : null, $sampleSt) : null,
+                'stock_text' => $stock !== null ? SamplePurchases::stockText($stock) : null,
+                'caption' => $sampleOn ? self::PURCHASES_CAPTION_SAMPLE : self::PURCHASES_CAPTION,
+            ],
+            'journal_cents' => $journalCents,
+            'journal_match' => $journalCents === $tot['cents_in'],
             'table'         => $table,
             'cells'         => $cells,
             'total'         => [
                 'units' => $tot['units'], 'cents' => $tot['cents'], 'change' => self::change($tot['cmp_cur'], $tot['cmp_prev']),
                 'units_in' => $tot['units_in'], 'cents_in' => $tot['cents_in'], 'orders' => count($tot['orders']), 'last' => $tot['last'],
+                'units_sp' => $tot['units_sp'], 'cents_sp' => $tot['cents_sp'], 'orders_sp' => count($tot['orders_sp']), 'last_sp' => $tot['last_sp'],
             ],
             'top'           => $top,
             'none_cents'    => $none,
             'sales_series'  => $series($salesSeries, false),
             'buy_series'    => $series($buySeries, true),
+            'buy_sp_series' => $series($spSeries, true),
             'single'        => $single,
             'options'       => $options,
             'colours'       => $colours,
@@ -814,17 +889,21 @@ class SupplierTrend
     {
         $out = fopen('php://temp', 'r+');
         fwrite($out, "\xEF\xBB\xBF");
-        fputcsv($out, ['period_start', 'period_end', 'supplier', 'sample', 'archived', 'units_sold', 'sales', 'units_received', 'purchases_received', 'orders_received']);
+        // units / purchases / orders_received are REAL purchases only. The sample_* columns are the SAMPLE purchase
+        // history (prepared by the researchers), empty when none is shown. "sample" = a sample SUPPLIER (B4).
+        fputcsv($out, ['period_start', 'period_end', 'supplier', 'sample', 'archived', 'units_sold', 'sales', 'units_received', 'purchases_received', 'orders_received', 'sample_units_received', 'sample_purchases_received', 'sample_receipts_received']);
 
         $rows = $d['params']['supplier'] === 'all' ? $d['table'] : array_values(array_filter($d['table'], static fn ($r) => $r['key'] === $d['params']['supplier']));
         foreach ($d['periods'] as $i => $per) {
             foreach ($rows as $r) {
-                $c = $d['cells'][$r['key']][$per['key']] ?? ['units' => 0, 'cents' => 0, 'units_in' => 0, 'cents_in' => 0, 'orders' => 0];
+                $c = ($d['cells'][$r['key']][$per['key']] ?? []) + ['units' => 0, 'cents' => 0, 'units_in' => 0, 'cents_in' => 0, 'orders' => 0, 'units_sp' => 0, 'cents_sp' => 0, 'orders_sp' => 0];
                 $shade = $d['shaded'][$i];
+                $noSp  = $shade || ! $d['sample']['on'];
                 fputcsv($out, [
                     $per['start'], $per['end'], self::safe($r['name']), $r['sample'] ? 'yes' : 'no', $r['archived'] ? 'yes' : 'no',
                     $c['units'], number_format($c['cents'] / 100, 2, '.', ''),
                     $shade ? '' : $c['units_in'], $shade ? '' : number_format($c['cents_in'] / 100, 2, '.', ''), $shade ? '' : $c['orders'],
+                    $noSp ? '' : $c['units_sp'], $noSp ? '' : number_format($c['cents_sp'] / 100, 2, '.', ''), $noSp ? '' : $c['orders_sp'],
                 ]);
             }
         }
