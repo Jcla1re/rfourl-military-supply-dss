@@ -118,7 +118,7 @@ $formatPhone = static function (?string $phone): string {
                 <?php endif; ?>
                 <div class="sup-card <?= $archived ? 'archived' : '' ?>">
                     <div class="sup-card-top">
-                        <div class="sup-thumb placeholder"><i class="bi bi-truck"></i></div>
+                        <div class="sup-thumb placeholder"><i class="bi bi-shop"></i></div>
                         <div>
                             <div class="name"><?= esc($s['company_name']) ?><?php if (! empty($s['is_sample'])): ?><span class="sup-sample" title="Sample supplier: its prices are only for comparison">Sample</span><?php endif; ?></div>
                             <div class="cat"><?= esc($s['category'] ?? 'General supplier') ?></div>
@@ -163,13 +163,13 @@ $formatPhone = static function (?string $phone): string {
     </div>
     <?php elseif ($archived): ?>
         <div class="sup-empty">
-            <i class="bi bi-truck" aria-hidden="true"></i>
+            <i class="bi bi-shop" aria-hidden="true"></i>
             <div class="title">No archived suppliers</div>
             <div class="hint">Suppliers you archive will appear here.</div>
         </div>
     <?php else: ?>
         <div class="sup-empty">
-            <i class="bi bi-truck" aria-hidden="true"></i>
+            <i class="bi bi-shop" aria-hidden="true"></i>
             <div class="title">No suppliers yet</div>
             <a href="<?= site_url('admin/suppliers/create') ?>" class="btn btn-success btn-sm"><i class="bi bi-plus-lg"></i> Add Supplier</a>
         </div>

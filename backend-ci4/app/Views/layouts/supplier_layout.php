@@ -63,22 +63,22 @@ $__unreadNotifications = (new \App\Models\NotificationModel())->unreadCount('Sup
                 </a>
                 <a href="<?= site_url('supplier/new-orders') ?>" class="nav-link <?= ($active ?? '') === 'new_orders' ? 'active' : '' ?>" data-tooltip="New Orders">
                     <span class="nav-icon">
-                        <i class="bi bi-clipboard icon-outline"></i>
-                        <i class="bi bi-clipboard-fill icon-fill"></i>
+                        <i class="bi bi-inbox icon-outline"></i>
+                        <i class="bi bi-inbox-fill icon-fill"></i>
                     </span>
                     <span class="nav-label">New Orders</span>
                 </a>
                 <a href="<?= site_url('supplier/deliveries') ?>" class="nav-link <?= ($active ?? '') === 'deliveries' ? 'active' : '' ?>" data-tooltip="Deliveries">
                     <span class="nav-icon">
-                        <i class="bi bi-truck-front icon-outline"></i>
-                        <i class="bi bi-truck-front-fill icon-fill"></i>
+                        <?= view('partials/icons/_truck_fast', ['filled' => false, 'class' => 'icon-outline'], ['saveData' => false]) ?>
+                        <?= view('partials/icons/_truck_fast', ['filled' => true, 'class' => 'icon-fill'], ['saveData' => false]) ?>
                     </span>
                     <span class="nav-label">Deliveries</span>
                 </a>
                 <a href="<?= site_url('supplier/completed') ?>" class="nav-link <?= ($active ?? '') === 'completed' ? 'active' : '' ?>" data-tooltip="Completed">
                     <span class="nav-icon">
-                        <i class="bi bi-clipboard-check icon-outline"></i>
-                        <i class="bi bi-clipboard-check-fill icon-fill"></i>
+                        <i class="bi bi-check-circle icon-outline"></i>
+                        <i class="bi bi-check-circle-fill icon-fill"></i>
                     </span>
                     <span class="nav-label">Completed</span>
                 </a>
@@ -92,6 +92,15 @@ $__unreadNotifications = (new \App\Models\NotificationModel())->unreadCount('Sup
                 </span>
                 <span class="nav-label">Notifications</span>
             </a>
+
+            <div class="nav-section-label">ACCOUNT</div>
+            <a href="<?= site_url('supplier/profile') ?>" class="nav-link <?= ($active ?? '') === 'profile' ? 'active' : '' ?>" data-tooltip="My Profile">
+                <span class="nav-icon">
+                    <i class="bi bi-person icon-outline"></i>
+                    <i class="bi bi-person-fill icon-fill"></i>
+                </span>
+                <span class="nav-label">My Profile</span>
+            </a>
             <a href="<?= site_url('supplier/help') ?>" class="nav-link nav-help <?= ($active ?? '') === 'help' ? 'active' : '' ?>" data-tooltip="Help">
                 <span class="nav-icon">
                     <i class="bi bi-question-circle icon-outline"></i>
@@ -104,18 +113,33 @@ $__unreadNotifications = (new \App\Models\NotificationModel())->unreadCount('Sup
 
         <div class="user-footer">
             <a href="<?= site_url('supplier/profile') ?>" class="user-footer-link <?= ($active ?? '') === 'profile' ? 'active' : '' ?>" title="My account">
-                <i class="bi bi-person-circle fs-4"></i>
+                <?php
+                // The company, as on My Profile: suppliers.company_name, else the login's full_name
+                // without a trailing " (Portal Account)"; its company initials (person icon if empty).
+                $supplierId  = (string) session()->get('supplier_id');
+                $footerName  = $supplierId !== '' ? trim((string) (model(\App\Models\SupplierModel::class)->find($supplierId)['company_name'] ?? '')) : '';
+                if ($footerName === '') {
+                    $footerName = trim((string) preg_replace('/\s*\(Portal Account\)\s*$/i', '', (string) session()->get('full_name')));
+                }
+                $footerInitials = company_initials($footerName);
+                ?>
+                <?php if ($footerInitials !== ''): ?>
+                    <span class="user-avatar" aria-hidden="true"><?= esc($footerInitials) ?></span>
+                <?php else: ?>
+                    <i class="bi bi-person-circle fs-4"></i>
+                <?php endif; ?>
                 <div class="user-text">
-                    <div style="font-weight:600; color:#fff; font-size:0.8125rem;"><?= esc(session()->get('full_name')) ?></div>
+                    <div class="user-name" title="<?= esc($footerName, 'attr') ?>"><?= esc($footerName) ?></div>
                     <small><?= esc(session()->get('role')) ?></small>
                 </div>
             </a>
             <form method="post" action="<?= site_url('logout') ?>" class="m-0 d-inline" data-logout><?= csrf_field() ?><button type="submit" class="logout-link" title="Log out" aria-label="Log out"><i class="bi bi-box-arrow-right"></i></button></form>
             <?= view('partials/_account_menu', [
                 'profileUrl' => site_url('supplier/profile'),
-                'name'       => (string) session()->get('full_name'),
+                'name'       => $footerName,
                 'role'       => (string) (session()->get('role')),
-            ]) ?>
+                'avatarInitials' => $footerInitials, // the company initials, as on My Profile
+            ], ['saveData' => false]) ?>
         </div>
     </div>
 

@@ -129,14 +129,53 @@ final class StaffProfileTest extends DemoTestCase
         $this->assertStringContainsString('Your username and role are set by the owner.', $body);
     }
 
-    public function testTheStaffSidebarKeepsThePersonIconNotTheOwnersInitialsAvatar(): void
+    private function dom(string $html): DOMXPath
     {
-        $body = $this->staff()->get('staff/account')->getBody();
+        $dom = new DOMDocument();
+        @$dom->loadHTML('<?xml encoding="utf-8" ?>' . $html);
 
-        $this->assertStringNotContainsString('class="user-avatar"', $body);
-        $this->assertStringNotContainsString('class="user-name"', $body);
-        $this->assertStringContainsString('<i class="bi bi-person-circle fs-4"></i>', $body, 'the expanded footer');
-        $this->assertStringContainsString('<i class="bi bi-person-circle" aria-hidden="true"></i>', $body, 'the collapsed account menu button');
+        return new DOMXPath($dom);
+    }
+
+    public function testTheStaffSidebarShowsTheInitialsAvatarAndAOneLineName(): void
+    {
+        $x = $this->dom($this->staff('staff', ['full_name' => 'Richelle D. Paras'])->get('staff/account')->getBody());
+
+        // Expanded footer: the Owner's avatar markup, but the link stays on the staff's own My Account page.
+        $link = $x->query('//div[contains(@class,"user-footer")]/a[contains(@class,"user-footer-link")]')->item(0);
+        $this->assertNotNull($link);
+        $this->assertSame(site_url('staff/account'), $link->getAttribute('href'));
+        $this->assertSame('My account', $link->getAttribute('title'));
+        $avatar = $x->query('./span[@class="user-avatar"]', $link)->item(0);
+        $this->assertNotNull($avatar);
+        $this->assertSame('RP', trim($avatar->textContent));
+        $this->assertSame('true', $avatar->getAttribute('aria-hidden'));
+        $this->assertSame(0, $x->query('.//i[contains(@class,"bi-person-circle")]', $link)->length, 'no person icon');
+        $name = $x->query('.//div[@class="user-name"]', $link)->item(0);
+        $this->assertSame('Richelle D. Paras', trim($name->textContent));
+        $this->assertSame('Richelle D. Paras', $name->getAttribute('title'));
+
+        // Collapsed sidebar: the account menu button shows the same avatar; its label stays "Account menu".
+        $button = $x->query('//button[@id="accountMenuBtn"]')->item(0);
+        $this->assertSame('Account menu', $button->getAttribute('aria-label'));
+        $this->assertSame('RP', trim($x->query('./span[@class="user-avatar"][@aria-hidden="true"]', $button)->item(0)->textContent));
+        $this->assertSame(0, $x->query('.//i', $button)->length);
+        $this->assertSame(site_url('staff/account'), $x->query('//div[@id="accountMenu"]/a[contains(@class,"account-menu-item")]')->item(0)->getAttribute('href'));
+
+        // Nothing in the staff footer points at the Owner's pages.
+        $this->assertSame(0, $x->query('//div[contains(@class,"user-footer")]//a[contains(@href,"/admin/")]')->length);
+    }
+
+    public function testTheStaffSidebarFallsBackToThePersonIconWithoutAName(): void
+    {
+        $x = $this->dom($this->staff('staff', ['full_name' => ''])->get('staff/account')->getBody());
+
+        $link = $x->query('//div[contains(@class,"user-footer")]/a[contains(@class,"user-footer-link")]')->item(0);
+        $this->assertSame(0, $x->query('.//span[@class="user-avatar"]', $link)->length);
+        $this->assertSame(1, $x->query('./i[@class="bi bi-person-circle fs-4"]', $link)->length, 'the expanded footer');
+        $button = $x->query('//button[@id="accountMenuBtn"]')->item(0);
+        $this->assertSame(0, $x->query('.//span[@class="user-avatar"]', $button)->length);
+        $this->assertSame(1, $x->query('./i[@class="bi bi-person-circle"][@aria-hidden="true"]', $button)->length, 'the collapsed account menu button');
     }
 
     public function testValidation(): void

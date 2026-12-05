@@ -16,7 +16,7 @@ $username    = (string) (session()->getFlashdata('login_username') ?? old('usern
 
                 <?= view('partials/_auth_session_notice') ?>
                 <?php if ($errorMsg): ?>
-                    <div class="auth-alert is-error" role="alert"><?= esc((string) $errorMsg) ?>
+                    <div class="auth-alert is-error" role="alert"><span class="auth-alert-main"><?= esc((string) $errorMsg) ?></span>
                         <?php if ($triesLeft > 0): ?><div class="auth-tries"><?= $triesLeft ?> <?= $triesLeft === 1 ? 'try' : 'tries' ?> left before sign-in is locked for <?= \App\Libraries\LoginLockout::LOCKOUT_SECONDS ?> seconds.</div><?php endif; ?>
                     </div>
                 <?php endif; ?>
