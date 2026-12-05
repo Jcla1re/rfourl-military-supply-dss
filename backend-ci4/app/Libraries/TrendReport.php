@@ -149,15 +149,18 @@ class TrendReport
             return null;
         }
 
+        $v    = $d['validation'] ?? null;
         $rows = [];
-        foreach ($p['months'] as $m) {
+        foreach ($p['months'] as $i => $m) {
+            $range   = $v['ranges'][$i] ?? null;
+            $range80 = $range === null ? [] : ['range80' => number_format($range['low80']) . ' – ' . number_format($range['high80'])];
             $rows[] = [
                 'month'     => $m['name'],
                 'proj'      => $m['projection'] === null ? '—' : number_format((int) round($m['projection'])),
                 'range'     => $m['projection'] === null ? '—' : number_format($m['min']) . ' – ' . number_format($m['max']),
                 'last_year' => $m['last_year'] === null ? '—' : number_format($m['last_year']),
                 'years'     => $m['years'] === [] ? '—' : implode(', ', array_reverse($m['years'])),
-            ];
+            ] + $range80;
         }
 
         $chart = $p['hasData'] ? PdfCharts::dataUri(PdfCharts::lineChart(
@@ -209,6 +212,29 @@ class TrendReport
             'rows'        => $rows,
             'seriesName'  => $p['seriesName'],
             'suggestions' => $suggestions,
+            'validation'  => is_array($v) ? self::validation($v) : null,
+        ];
+    }
+
+    /** The validation table (App\Libraries\ProjectionValidation), worded as on the page. */
+    private static function validation(array $v): array
+    {
+        return [
+            'message'      => $v['status'] === 'ok' ? null : $v['message'],
+            'line'         => $v['line'],
+            'supplierNote' => $v['supplierNote'],
+            'rangeName'    => $v['rangeName'],
+            'note'         => ProjectionValidation::BIAS_NOTE,
+            'rows'         => array_map(static fn ($r) => [
+                'label'      => $r['label'],
+                'mae'        => number_format($r['mae'], 1),
+                'wape'       => ProjectionValidation::percent($r['wape']),
+                'bias'       => ProjectionValidation::signed($r['bias']),
+                'naive_wape' => ProjectionValidation::percent($r['naive_wape']),
+                'beats'      => $r['beats'] ? 'Yes' : 'No',
+                'in80'       => $r['in80'] . ' of ' . $r['months'],
+                'in95'       => $r['in95'] . ' of ' . $r['months'],
+            ], $v['rows']),
         ];
     }
 

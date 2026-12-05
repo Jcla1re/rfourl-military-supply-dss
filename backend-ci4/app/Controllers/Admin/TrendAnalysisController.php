@@ -5,6 +5,7 @@ namespace App\Controllers\Admin;
 use App\Controllers\BaseController;
 use App\Libraries\DemandProjection;
 use App\Libraries\OrderSuggestion;
+use App\Libraries\ProjectionValidation;
 use App\Libraries\RealSales;
 use App\Libraries\SupplierTrend;
 use App\Libraries\TrendReport;
@@ -306,16 +307,45 @@ class TrendAnalysisController extends BaseController
     {
         $scope  = $this->projectionScope($this->pickerProducts(), $this->projectionSupplierOptions());
         $orders = OrderSuggestion::build($scope, RealSales::today());
-        $slug   = match ($scope['type']) {
+
+        return $this->response
+            ->setHeader('Content-Type', 'text/csv; charset=utf-8')
+            ->setHeader('Content-Disposition', 'attachment; filename="sales-demand-trends-projection-' . $this->scopeSlug($scope) . '-' . $orders['today'] . '.csv"')
+            ->setBody(OrderSuggestion::csv($orders));
+    }
+
+    /**
+     * Projection tab validation CSV: the backtest and Monte Carlo coverage table for the scope (All items also
+     * lists every supplier), then the months behind it.
+     * sales-demand-trends-validation-<all|supplier-id|item-id>-<YYYY-MM-DD>.csv
+     */
+    public function validationCsv()
+    {
+        $options = $this->projectionSupplierOptions();
+        $scope   = $this->projectionScope($this->pickerProducts(), $options);
+        $scopes  = [$scope];
+        if ($scope['type'] === 'all') {
+            foreach ($options as $id => $label) {
+                $scopes[] = ['type' => (string) $id === DemandProjection::NONE ? 'none' : 'supplier', 'id' => (string) $id, 'label' => $label];
+            }
+        }
+        $shop    = DemandProjection::shop();
+        $results = array_map(static fn (array $s) => ProjectionValidation::build($s, [], $shop['real'], $shop), $scopes);
+
+        return $this->response
+            ->setHeader('Content-Type', 'text/csv; charset=utf-8')
+            ->setHeader('Content-Disposition', 'attachment; filename="sales-demand-trends-validation-' . $this->scopeSlug($scope) . '-' . RealSales::today() . '.csv"')
+            ->setBody(ProjectionValidation::csv($results));
+    }
+
+    /** The scope as a file-name part. */
+    private function scopeSlug(array $scope): string
+    {
+        return match ($scope['type']) {
             'all'   => 'all',
             'none'  => 'none',
             default => preg_replace('/[^A-Za-z0-9_-]/', '', (string) $scope['id']),
         };
-
-        return $this->response
-            ->setHeader('Content-Type', 'text/csv; charset=utf-8')
-            ->setHeader('Content-Disposition', 'attachment; filename="sales-demand-trends-projection-' . $slug . '-' . $orders['today'] . '.csv"')
-            ->setBody(OrderSuggestion::csv($orders));
     }
 
     // ------------------------------------------------------------------ Projection tab (B5)
@@ -330,8 +360,12 @@ class TrendAnalysisController extends BaseController
         $scope   = $this->projectionScope($products, $options);
         $today   = RealSales::today(); // the app timezone (Asia/Manila)
 
+        $projection = DemandProjection::build($scope, $today);
+
         return [
-            'projection'    => DemandProjection::build($scope, $today),
+            'projection'    => $projection,
+            // Backtest + Monte Carlo: reads the projection's months, never changes them.
+            'validation'    => ProjectionValidation::build($scope, $projection['months']),
             'orders'        => OrderSuggestion::build($scope, $today),
             'projScope'     => $scope,
             'projSuppliers' => $options,

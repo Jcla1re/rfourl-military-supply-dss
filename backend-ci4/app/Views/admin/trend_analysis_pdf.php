@@ -146,12 +146,13 @@ $notFiltered = $scoped ? '<p class="note">Not filtered by item: this section sho
 <div class="chart"><img src="<?= $proj['chart'] ?>" width="680" height="250" alt="Projected items sold per month"></div>
 <table class="data">
     <thead>
-        <tr><th style="width:120px;">Month</th><th class="num">Projection</th><th class="num">Range of past years</th><th class="num">Same month last year</th><th>Years used</th></tr>
+        <tr><th style="width:120px;">Month</th><th class="num">Projection</th><th class="num">80% range (Monte Carlo)</th><th class="num">Range of past years</th><th class="num">Same month last year</th><th>Years used</th></tr>
     </thead>
     <?php foreach ($proj['rows'] as $i => $row): ?>
         <tr class="<?= $i % 2 ? 'alt' : '' ?>">
             <td><?= esc($row['month']) ?></td>
             <td class="num"><?= esc($row['proj']) ?></td>
+            <td class="num"><?= esc($row['range80'] ?? '—') ?></td>
             <td class="num"><?= esc($row['range']) ?></td>
             <td class="num"><?= esc($row['last_year']) ?></td>
             <td><?= esc($row['years']) ?></td>
@@ -160,6 +161,22 @@ $notFiltered = $scoped ? '<p class="note">Not filtered by item: this section sho
 </table>
 <?php else: ?>
 <p class="note">Not enough sales history yet to project. A month needs at least one complete past year.</p>
+<?php endif; ?>
+<?php if (! empty($proj['validation'])): ?>
+<?php $val = $proj['validation']; ?>
+<h3>Validation: historical backtest and Monte Carlo</h3>
+<?php if ($val['message'] !== null): ?>
+<p class="note"><?= esc($val['message']) ?></p>
+<?php else: ?>
+<p class="note"><?= esc($val['line']) ?></p>
+<table class="data">
+    <thead><tr><th>Holdout year</th><th class="num">MAE (pcs)</th><th class="num">WAPE</th><th class="num">Bias (pcs)</th><th class="num">Last-year WAPE</th><th>Beats last year?</th><th class="num">In 80% range</th><th class="num">In 95% range</th></tr></thead>
+    <?php foreach ($val['rows'] as $i => $row): ?>
+        <tr class="<?= $i % 2 ? 'alt' : '' ?>"><td><?= esc($row['label']) ?></td><td class="num"><?= esc($row['mae']) ?></td><td class="num"><?= esc($row['wape']) ?></td><td class="num"><?= esc($row['bias']) ?></td><td class="num"><?= esc($row['naive_wape']) ?></td><td><?= esc($row['beats']) ?></td><td class="num"><?= esc($row['in80']) ?></td><td class="num"><?= esc($row['in95']) ?></td></tr>
+    <?php endforeach; ?>
+</table>
+<p class="note"><?= esc($val['note']) ?><?= $val['supplierNote'] !== null ? ' ' . esc($val['supplierNote']) : '' ?></p>
+<?php endif; ?>
 <?php endif; ?>
 <?php if (! empty($proj['suggestions'])): ?>
 <?php $sug = $proj['suggestions']; ?>

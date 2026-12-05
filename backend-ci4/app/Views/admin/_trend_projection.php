@@ -8,11 +8,13 @@
  * @var array         $projScope     ['type' => all|item|supplier|none, 'id', 'label']
  * @var array         $projSuppliers supplier id => label
  * @var string|null   $realSalesNote App\Libraries\RealSales::note()
+ * @var array         $validation    App\Libraries\ProjectionValidation::build() (panel only)
  * @var callable      $itemPicker    the shared item picker markup (trend_analysis.php)
  * @var string        $part          'actions' | 'panel'
  */
 
 use App\Libraries\OrderSuggestion;
+use App\Libraries\ProjectionValidation;
 
 $scope = $projScope;
 $query = array_filter(['tab' => 'projection', 'item' => $scope['type'] === 'item' ? $scope['id'] : null, 'supplier' => in_array($scope['type'], ['supplier', 'none'], true) ? $scope['id'] : null], static fn ($v) => $v !== null && $v !== '');
@@ -96,6 +98,12 @@ $onOrderCell = static function (array $r) use ($today): string {
     .proj-means { margin: 0; padding-left: 18px; font-size: 14px; }
     .proj-means li { margin-bottom: 4px; }
     .proj-po { margin-top: 10px; }
+    .proj-coverage { font-size: 13.5px; color: #1F2617; margin: 10px 0 0; }
+    .proj-val-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+    .proj-val-head h6 { margin: 0; }
+    .proj-val-head a { font-size: 13.5px; font-weight: 500; color: #2F5A27; white-space: nowrap; }
+    .proj-val-line { font-size: 14.5px; color: #1F2617; margin: 10px 0 12px; }
+    .proj-months summary { cursor: pointer; font-size: 13.5px; font-weight: 600; color: #2F5A27; margin-top: 12px; }
 </style>
 
 <form method="get" action="<?= esc(site_url('admin/trend-analysis'), 'attr') ?>" class="proj-filters" id="projFilters">
@@ -177,13 +185,16 @@ $onOrderCell = static function (array $r) use ($today): string {
     <div class="card-head">
         <div>
             <h6 id="projTitle"><?= esc($projection['title']) ?></h6>
-            <p class="card-sub"><?= esc($projection['seriesName']) ?>, with the range of those years and the same month last year.</p>
+            <p class="card-sub"><?= esc($projection['seriesName']) ?>, with the <?= esc($validation['rangeName']) ?> and the same month last year.</p>
         </div>
     </div>
     <?php if (empty($projection['hasData'])): ?>
         <p class="proj-empty" id="projEmpty"><i class="bi bi-graph-up" aria-hidden="true"></i> Not enough sales history yet to project<?= $scope['type'] === 'item' ? ' for this item' : '' ?>. A month needs at least one complete past year.</p>
     <?php else: ?>
         <div class="chart-fill"><canvas id="projectionChart" aria-label="Projected items sold per month" role="img"></canvas></div>
+    <?php endif; ?>
+    <?php if (! empty($projection['hasData'])): ?>
+        <p class="proj-coverage" id="projCoverage"><?= esc($validation['coverage']) ?></p>
     <?php endif; ?>
     <p class="proj-method" id="projMethod">Method: <?= esc($projection['method']) ?></p>
 </div>
@@ -275,7 +286,71 @@ $onOrderCell = static function (array $r) use ($today): string {
     </div>
 <?php endif; ?>
 
+<?php // ---- Validation: historical backtest + Monte Carlo coverage ------------------------------------ ?>
+<div class="chart-card mt-3" id="projValidation">
+    <div class="proj-val-head">
+        <h6>Validation · <?= esc($scope['label']) ?></h6>
+        <?php if ($validation['status'] === 'ok' || $scope['type'] === 'all'): ?>
+            <a id="projValidationCsv" href="<?= esc(site_url('admin/trend-analysis/projection/validation/csv') . ($exportQuery !== '' ? '?' . $exportQuery : ''), 'attr') ?>"><i class="bi bi-filetype-csv" aria-hidden="true"></i> Export validation CSV<?= $scope['type'] === 'all' ? ' (with every supplier)' : '' ?></a>
+        <?php endif; ?>
+    </div>
+    <?php if ($validation['status'] !== 'ok'): ?>
+        <p class="proj-val-line" id="projValidationMessage"><?= esc($validation['message']) ?></p>
+    <?php else: ?>
+        <p class="proj-val-line" id="projValidationLine"><?= esc($validation['line']) ?></p>
+        <div class="table-responsive">
+            <table class="proj-table" id="projValidationTable">
+                <thead><tr><th>Holdout year</th><th class="num">Months</th><th class="num">MAE (pcs)</th><th class="num">WAPE</th><th class="num">Bias (pcs)</th><th class="num">Last-year MAE</th><th class="num">Last-year WAPE</th><th>Beats last year?</th><th class="num">In 80% range</th><th class="num">In 95% range</th><th class="num">In lowest–highest</th></tr></thead>
+                <tbody>
+                    <?php foreach ($validation['rows'] as $v): ?>
+                        <tr data-holdout="<?= esc($v['label'], 'attr') ?>">
+                            <td><?= esc($v['label']) ?></td>
+                            <td class="num"><?= $v['months'] ?></td>
+                            <td class="num"><?= number_format($v['mae'], 1) ?></td>
+                            <td class="num"><?= esc(ProjectionValidation::percent($v['wape'])) ?></td>
+                            <td class="num"><?= esc(ProjectionValidation::signed($v['bias'])) ?></td>
+                            <td class="num"><?= number_format($v['naive_mae'], 1) ?></td>
+                            <td class="num"><?= esc(ProjectionValidation::percent($v['naive_wape'])) ?></td>
+                            <td><?= $v['beats'] ? 'Yes' : 'No' ?></td>
+                            <td class="num"><?= $v['in80'] ?> of <?= $v['months'] ?></td>
+                            <td class="num"><?= $v['in95'] ?> of <?= $v['months'] ?></td>
+                            <td class="num"><?= $v['inMinMax'] ?> of <?= $v['months'] ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <p class="proj-foot">Each holdout year is projected from earlier years only, with the same method as above, then compared with what was really sold. “Last year” is the benchmark: the same month one year earlier. <?= esc(ProjectionValidation::BIAS_NOTE) ?></p>
+        <?php if ($validation['supplierNote'] !== null): ?>
+            <p class="proj-foot" id="projValidationSupplier"><?= esc($validation['supplierNote']) ?></p>
+        <?php endif; ?>
+        <details class="proj-months">
+            <summary>Month by month</summary>
+            <div class="table-responsive">
+                <table class="proj-table" id="projValidationMonths">
+                    <thead><tr><th>Month</th><th>Base years</th><th class="num">Projected</th><th class="num">Actual</th><th class="num">Actual − projected</th><th class="num">Same month last year</th><th class="num">80% range</th><th class="num">95% range</th><th class="num">Lowest–highest</th></tr></thead>
+                    <tbody>
+                        <?php foreach ($validation['months'] as $v): ?>
+                            <tr>
+                                <td><?= esc($v['name']) ?></td>
+                                <td><?= esc(implode(', ', $v['years'])) ?></td>
+                                <td class="num"><?= number_format($v['projected'], 1) ?></td>
+                                <td class="num"><?= number_format($v['actual']) ?></td>
+                                <td class="num"><?= esc(ProjectionValidation::signed($v['error'])) ?></td>
+                                <td class="num"><?= number_format($v['naive']) ?></td>
+                                <td class="num"><?= number_format($v['low80']) ?>–<?= number_format($v['high80']) ?> <?= $v['in80'] ? '✓' : '✗' ?></td>
+                                <td class="num"><?= number_format($v['low95']) ?>–<?= number_format($v['high95']) ?> <?= $v['in95'] ? '✓' : '✗' ?></td>
+                                <td class="num"><?= number_format($v['min']) ?>–<?= number_format($v['max']) ?> <?= $v['inMinMax'] ? '✓' : '✗' ?></td>
+                            </tr>
+                        <?php endforeach; ?>
+                    </tbody>
+                </table>
+            </div>
+        </details>
+    <?php endif; ?>
+</div>
+
 <div class="proj-how" id="projHow">
     <h6>How this works</h6>
-    Each month = the average of the same month in the last 3 complete years (a projection, not AI). Order dates use your reorder point and order quantity from the latest DSS run (<?= esc($dssRun) ?>): stock + what's already on order goes down by the projected sales each day; when it reaches the reorder point, that's the order-by date.
+    Each month = the average of the same month in the last 3 complete years (a projection, not AI). Order dates use your reorder point and order quantity from the latest DSS run (<?= esc($dssRun) ?>): stock + what's already on order goes down by the projected sales each day; when it reaches the reorder point, that's the order-by date. The shaded band comes from 1,000 simulated months, each built day by day from random days of that month in the base years; it shows day-to-day variation, not growth or unusual orders.
 </div>
