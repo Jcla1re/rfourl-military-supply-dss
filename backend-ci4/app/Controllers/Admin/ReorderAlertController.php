@@ -5,6 +5,7 @@ namespace App\Controllers\Admin;
 use App\Controllers\BaseController;
 use App\Libraries\BestSupplier;
 use App\Libraries\DssRunner;
+use App\Libraries\DssValidation;
 use App\Libraries\ProcurementComparison;
 use App\Libraries\ProcurementReport;
 use App\Libraries\ReorderBoard;
@@ -71,6 +72,9 @@ class ReorderAlertController extends BaseController
         if ($tab === 'best') {
             return $this->bestTab($filters, $dss);
         }
+        if ($tab === 'validation') {
+            return $this->validationTab();
+        }
         $rows    = ProcurementReport::rows($filters, $dss);
 
         $perPage = (int) ($this->request->getGet('per_page') ?? self::PER_PAGE_OPTIONS[0]);
@@ -114,20 +118,25 @@ class ReorderAlertController extends BaseController
         return $this->request->getGet('tab') === 'best';
     }
 
+    private function isValidationTab(): bool
+    {
+        return $this->request->getGet('tab') === 'validation';
+    }
+
     private function isSuppliersTab(): bool
     {
         return $this->request->getGet('tab') === 'suppliers';
     }
 
     /**
-     * Which tab the page opens: ?tab=suppliers | items | comparison | best. With no tab it is Suppliers, unless the URL
+     * Which tab the page opens: ?tab=suppliers | items | comparison | best | validation. With no tab it is Suppliers, unless the URL
      * carries Items parameters (search, class, status, page, per_page): an old Items link still opens Items.
      * (The PDF and CSV exports are separate routes: with no tab they export Items, as they always did.)
      */
     private function pageTab(): string
     {
         $tab = (string) $this->request->getGet('tab');
-        if (in_array($tab, ['suppliers', 'items', 'comparison', 'best'], true)) {
+        if (in_array($tab, ['suppliers', 'items', 'comparison', 'best', 'validation'], true)) {
             return $tab;
         }
         foreach (['search', 'class', 'status', 'page', 'per_page'] as $itemsParam) {
@@ -137,6 +146,67 @@ class ReorderAlertController extends BaseController
         }
 
         return 'suppliers';
+    }
+
+    /** The Validation tab: the cached DSS validation (policy backtest, Monte Carlo, K-Means scores). Read-only. */
+    private function validationTab()
+    {
+        return view('admin/procurement_report', ProcurementReport::filters([]) + [
+            'title'         => 'Procurement Report',
+            'active'        => 'procurement_report',
+            'tab'           => 'validation',
+            'validation'    => DssValidation::status(),
+            'lastRunAt'     => (new DssRunner())->lastRunAt(),
+            'activeFilters' => 0,
+            'exportQuery'   => ['tab' => 'validation'],
+        ]);
+    }
+
+    private function validationPdf()
+    {
+        $result = DssValidation::load();
+        if ($result === null) {
+            return redirect()->to('/admin/procurement-report?tab=validation')->with('toast', Toast::info('Nothing to export yet', 'Run the validation first.'));
+        }
+
+        $options = new \Dompdf\Options();
+        $options->set('defaultFont', 'DejaVu Sans');
+        $options->set('isRemoteEnabled', false);
+        $dompdf = new \Dompdf\Dompdf($options);
+        $dompdf->setPaper('a4', 'landscape');
+        $dompdf->loadHtml(view('reports/dss_validation_pdf', ['result' => $result, 'generatedAt' => date('M j, Y g:i A')]));
+        $dompdf->render();
+
+        return $this->response
+            ->setHeader('Content-Type', 'application/pdf')
+            ->setHeader('Content-Disposition', 'attachment; filename="dss-validation-' . date('Y-m-d', strtotime((string) $result['generated_at'])) . '.pdf"')
+            ->setBody($dompdf->output());
+    }
+
+    /**
+     * "Run validation" (owner only, POST + CSRF like Recalculate now): starts `php spark dss:validate` in the background
+     * and returns at once. Read-only for the DSS; it only writes the cached result file.
+     */
+    public function runValidation()
+    {
+        $session = session();
+        $state   = 'started';
+        if (! DssValidation::acquireLock()) {
+            $state = 'running';
+        } elseif (! (new DssRunner())->spawnBackground('dss:validate --locked --by ' . (int) $session->get('user_id'))) {
+            DssValidation::releaseLock();
+            $state = 'failed';
+        }
+
+        $toast = match ($state) {
+            'running' => Toast::info('A validation is already running', 'Reload this tab in a few minutes.'),
+            'failed'  => Toast::error("Couldn't start the validation", 'The background process could not be started. Please try again.'),
+            default   => Toast::info('Validation started', 'It takes a few minutes. Reload this tab to see it.'),
+        };
+        $session->setFlashdata('toast', $toast);
+        $session->close();
+
+        return redirect()->to('/admin/procurement-report?tab=validation');
     }
 
     /**
@@ -264,6 +334,10 @@ class ReorderAlertController extends BaseController
             @set_time_limit(120);
         }
 
+        if ($this->isValidationTab()) {
+            return $this->validationPdf();
+        }
+
         if ($this->isBestTab()) {
             return redirect()->to('/admin/procurement-report?tab=best')->with('toast', Toast::info('No PDF for this tab', 'Use Export CSV.'));
         }
@@ -331,6 +405,18 @@ class ReorderAlertController extends BaseController
     {
         $filters = ProcurementReport::filters($this->request->getGet() ?? []);
         $dss     = $this->dssParameterModel->current();
+
+        if ($this->isValidationTab()) {
+            $result = DssValidation::load();
+            if ($result === null) {
+                return redirect()->to('/admin/procurement-report?tab=validation')->with('toast', Toast::info('Nothing to export yet', 'Run the validation first.'));
+            }
+
+            return $this->response
+                ->setHeader('Content-Type', 'text/csv; charset=utf-8')
+                ->setHeader('Content-Disposition', 'attachment; filename="dss-validation-' . date('Y-m-d', strtotime((string) $result['generated_at'])) . '.csv"')
+                ->setBody(DssValidation::csv($result));
+        }
 
         if ($this->isSuppliersTab()) {
             $period = SupplierProcurement::period($this->request->getGet('period'), $this->request->getGet('date'));

@@ -5,8 +5,11 @@ namespace App\Controllers\Admin;
 use App\Controllers\BaseController;
 use App\Libraries\DemandProjection;
 use App\Libraries\OrderSuggestion;
+use App\Libraries\DssRunner;
+use App\Libraries\DssValidation;
 use App\Libraries\ProjectionValidation;
 use App\Libraries\RealSales;
+use App\Libraries\ReportReconciliation;
 use App\Libraries\SupplierTrend;
 use App\Libraries\TrendReport;
 use App\Models\ClusterSegmentModel;
@@ -264,8 +267,23 @@ class TrendAnalysisController extends BaseController
     public function index()
     {
         $data = $this->buildData();
-        if ($this->request->getGet('tab') === 'suppliers') { // Suppliers tab (B4)
+        $tab = (string) $this->request->getGet('tab');
+        if ($tab === 'suppliers') { // Suppliers tab (B4)
             $data['supplierTrend'] = \App\Libraries\SupplierTrend::build(\App\Libraries\SupplierTrend::params($this->request->getGet()));
+        }
+        // Read-only checks that what a tab shows adds up with the receipts / Reports (App\Libraries\ReportReconciliation).
+        if ($tab === '' || $tab === 'overview') {
+            $data['recon'] = ReportReconciliation::overview((int) $data['unitsYtd'], $data['annualData'], ($data['selectedYear']) . '-01-01', $data['periodEnd'], $data['selectedItem']);
+        }
+        if ($tab === 'products') {
+            $data['recon'] = ReportReconciliation::products($data['topSellers']);
+        }
+        if ($tab === 'daily') {
+            $data['dssRunAt'] = (new DssRunner())->lastRunAt();
+        }
+        if ($tab === 'abc') {
+            $saved = DssValidation::load();
+            $data['kmeansValidity'] = ['kmeans' => $saved['kmeans'] ?? null, 'runAt' => $saved['generated_at'] ?? null];
         }
         if ($this->request->getGet('tab') === 'projection') { // Projection tab (B5)
             $data += $this->projectionData($data['products']);

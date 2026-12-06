@@ -131,3 +131,9 @@ _modules/*
 # DSS run lock and last-run result (DssRunner)
 /writable/dss-run.lock
 /writable/dss-last-run.json
+
+# DSS validation result, run lock and last-run note (DssValidation)
+/writable/dss-validation.json
+/writable/dss-validation.json.tmp
+/writable/dss-validation.lock
+/writable/dss-validation-last.json

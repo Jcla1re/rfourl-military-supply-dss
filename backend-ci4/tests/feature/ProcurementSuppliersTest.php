@@ -127,7 +127,7 @@ final class ProcurementSuppliersTest extends CIUnitTestCase
     {
         $bare = $this->html($this->owner());
 
-        $this->assertSame(['Suppliers', 'Items', 'Cost comparison', 'Best supplier'], array_map(fn ($a) => $this->clean($a->textContent), iterator_to_array($bare->query('//nav[contains(@class,"pr-tabs")]/a'))));
+        $this->assertSame(['Suppliers', 'Items', 'Cost comparison', 'Best supplier', 'Validation'], array_map(fn ($a) => $this->clean($a->textContent), iterator_to_array($bare->query('//nav[contains(@class,"pr-tabs")]/a'))));
         $this->assertStringContainsString('active', $bare->query('//nav[contains(@class,"pr-tabs")]/a')->item(0)->getAttribute('class'), 'Suppliers is the default tab.');
         $this->assertNotNull($bare->query('//table[@id="supplierList"]')->item(0));
         $this->assertNull($bare->query('//table[contains(@class,"pr-table")]')->item(0), 'Not the Items table.');
@@ -385,7 +385,7 @@ final class ProcurementSuppliersTest extends CIUnitTestCase
         $this->assertSame('Nov 16 – Nov 22, 2026', $this->clean($this->html($html)->query('//*[@id="spPeriodLabel"]')->item(0)->textContent));
 
         $grand = $this->clean($this->html($html)->query('//*[@id="spGrandTotal"]')->item(0)->textContent);
-        $this->assertSame('Grand total · Nov 16 – Nov 22, 2026 (3 lines) Qty 19 Received 0 ₱920.00', $grand);
+        $this->assertSame('Orders placed in this period · Nov 16 – Nov 22, 2026 (3 lines) Qty 19 Received 0 ₱920.00', $grand);
     }
 
     public function testTheMonthlyReportAddsTheDeliveredOrderWithItsReceivedQuantity(): void
@@ -399,7 +399,7 @@ final class ProcurementSuppliersTest extends CIUnitTestCase
         $this->assertSame(['Total · Tactical Gear Inc (4 lines)', '29', '', '₱1,420.00', '', '8', ''], $report['SUP-001']['total']);
         $this->assertSame(['Total · Quiapo Patches Co (1 line)', '20', '', '₱600.00', '', '0', ''], $report['SUP-002']['total']);
         $this->assertSame('November 2026', $this->clean($this->html($html)->query('//*[@id="spPeriodLabel"]')->item(0)->textContent));
-        $this->assertSame('Grand total · November 2026 (5 lines) Qty 49 Received 8 ₱2,020.00', $this->clean($this->html($html)->query('//*[@id="spGrandTotal"]')->item(0)->textContent));
+        $this->assertSame('Orders placed in this period · November 2026 (5 lines) Qty 49 Received 8 ₱2,020.00', $this->clean($this->html($html)->query('//*[@id="spGrandTotal"]')->item(0)->textContent));
     }
 
     public function testTheReportComesFromRealOrdersOnlyAndCancelledAreLeftOut(): void
@@ -419,7 +419,7 @@ final class ProcurementSuppliersTest extends CIUnitTestCase
         $html = $this->owner('?tab=suppliers&period=weekly&date=2026-03-04');
 
         $this->assertStringContainsString('No orders were placed in this period.', $html);
-        $this->assertSame('Grand total · Mar 2 – Mar 8, 2026 (0 lines) Qty 0 Received 0 ₱0.00', $this->clean($this->html($html)->query('//*[@id="spGrandTotal"]')->item(0)->textContent));
+        $this->assertSame('Orders placed in this period · Mar 2 – Mar 8, 2026 (0 lines) Qty 0 Received 0 ₱0.00', $this->clean($this->html($html)->query('//*[@id="spGrandTotal"]')->item(0)->textContent));
     }
 
     public function testThePeriodSelectorPrevNextAndTheDefault(): void
@@ -502,7 +502,7 @@ final class ProcurementSuppliersTest extends CIUnitTestCase
 
         $period = SupplierProcurement::period('monthly', '2026-11-18');
         $view   = view('reports/procurement_suppliers_pdf', ['period' => $period, 'report' => SupplierProcurement::report($period), 'generatedAt' => 'now']);
-        foreach (['Supplier report', 'Monthly', 'November 2026', 'Tactical Gear Inc', 'Quiapo Patches Co', 'PO-2026-0002', 'Delivered', '₱1,420.00', '₱2,020.00', 'Grand total', 'Price per piece', 'Received', 'Stock now'] as $text) {
+        foreach (['Supplier report', 'Monthly', 'November 2026', 'Tactical Gear Inc', 'Quiapo Patches Co', 'PO-2026-0002', 'Delivered', '₱1,420.00', '₱2,020.00', 'Orders placed in this period', 'Price per piece', 'Received', 'Stock now'] as $text) {
             $this->assertStringContainsString($text, $view);
         }
         $this->assertStringNotContainsString('Sample Stitch Works', $view);
@@ -533,8 +533,8 @@ final class ProcurementSuppliersTest extends CIUnitTestCase
         $totals = array_values(array_filter($rows, static fn ($r) => $r[0] === 'Supplier total'));
         $this->assertSame(['Supplier total', 'Quiapo Patches Co', '', '', '1 lines', '', '20', '', '600.00', '', '0', ''], $totals[0]);
         $this->assertSame(['Supplier total', 'Tactical Gear Inc', '', '', '4 lines', '', '29', '', '1420.00', '', '8', ''], $totals[1]);
-        $grand = array_values(array_filter($rows, static fn ($r) => $r[0] === 'Grand total'))[0];
-        $this->assertSame(['Grand total', '', '', '', '5 lines', '', '49', '', '2020.00', '', '8', ''], $grand);
+        $grand = array_values(array_filter($rows, static fn ($r) => $r[0] === 'Orders placed in this period'))[0];
+        $this->assertSame(['Orders placed in this period', '', '', '', '5 lines', '', '49', '', '2020.00', '', '8', ''], $grand);
         $this->assertSame(['Period', 'Monthly', '2026-11-01 to 2026-11-30'], $rows[count($rows) - 2]);
         $this->assertStringNotContainsString('Sample', $result->response()->getBody());
     }

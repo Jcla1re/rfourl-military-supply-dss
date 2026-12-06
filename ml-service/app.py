@@ -12,6 +12,7 @@ from config import (
 )
 from kmeans_model import KMeansClusterModel
 from preprocessing import normalize_features, to_feature_frame, to_original_units
+from validity import validity_scores
 
 app = Flask(__name__)
 
@@ -100,6 +101,23 @@ def cluster_inventory():
     ]
 
     return jsonify({"clusters": clusters, "centers": centers, "n_clusters": n_clusters})
+
+
+@app.route("/validity", methods=["POST"])
+def cluster_validity():
+    """Read-only cluster-validity scores (silhouette, Davies-Bouldin, Calinski-Harabasz, seed stability) for
+    K = 2..6 on the same features and scaling as /cluster. Same payload as /cluster; classifies nothing."""
+    payload = request.get_json(silent=True) or {}
+    items = payload.get("items", [])
+    if not items:
+        return jsonify({"error": "no items provided"}), 400
+    missing_fields = [f for f in REQUIRED_FIELDS if any(f not in item for item in items)]
+    if missing_fields:
+        return jsonify({"error": f"items missing required feature(s): {missing_fields}"}), 400
+    if len(items) < 7:
+        return jsonify({"error": "need at least 7 items to score K = 2..6"}), 400
+
+    return jsonify(validity_scores(items))
 
 
 if __name__ == "__main__":
