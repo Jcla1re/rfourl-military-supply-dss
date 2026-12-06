@@ -126,6 +126,8 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
     .ta-intro { margin: 0 0 12px; font-size: 14px; line-height: 1.4; color: #5C6152; }
 
     /* Tabs: plain links, so the tab is in the URL and survives a reload. */
+    .rc-line { margin: 10px 2px 0; font-size: 13px; color: #2F5A27; }
+    .rc-line.bad { color: #8A1C1C; font-weight: 600; }
     .ta-tabs { display: flex; gap: 4px; margin-bottom: 16px; border-bottom: 1px solid #dcdad2; flex-wrap: wrap; }
     .ta-tab { padding: 10px 16px; font-size: 14px; font-weight: 600; color: #5C6152; text-decoration: none; border-bottom: 3px solid transparent; margin-bottom: -1px; border-radius: 8px 8px 0 0; }
     .ta-tab:hover { color: #1F2617; background: #F2F0EA; }
@@ -857,6 +859,7 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
         </div>
     </div>
 
+    <?php if (! empty($recon)): ?><p class="rc-line<?= $recon['ok'] ? '' : ' bad' ?>" id="reconOverview"><?= esc($recon['text']) ?></p><?php endif; ?>
     <div class="row g-3 mt-1">
         <div class="col-12">
             <div class="chart-card h-100">
@@ -905,6 +908,7 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
                             </div>
                         <?php endforeach; ?>
                     </div>
+                    <?php if (! empty($recon)): ?><p class="rc-line<?= $recon['ok'] ? '' : ' bad' ?>" id="reconProducts"><?= esc($recon['text']) ?></p><?php endif; ?>
                 <?php endif; ?>
             </div>
         </div>
@@ -1038,6 +1042,7 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
             </div>
         </div>
     </div>
+    <?php if (isset($kmeansValidity)): ?><?= view('admin/_kmeans_validity', $kmeansValidity) ?><?php endif; ?>
     </section>
 
     <section class="ta-panel" data-panel="projection"<?= $tab === 'projection' ? '' : ' hidden' ?>>
@@ -1054,7 +1059,7 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
                                 'Items ranked by how many sell each day.',
                                 'Safety Stock is extra stock kept for busy days. It comes from how much daily sales go up and down.',
                             ]) ?></h6>
-                        <p class="card-sub">Items ranked by daily sales.</p>
+                        <p class="card-sub" id="dssRunDate"><?= ! empty($dssRunAt) ? 'From the DSS run on ' . esc(date('M j, Y', strtotime($dssRunAt))) . '. ' : '' ?>Items ranked by daily sales.</p>
                     </div>
                 </div>
                 <?php if (empty($variabilityAll)): ?>

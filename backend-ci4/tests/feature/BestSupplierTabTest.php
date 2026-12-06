@@ -131,7 +131,7 @@ final class BestSupplierTabTest extends CIUnitTestCase
     {
         $x = $this->xpath($this->page());
 
-        $this->assertSame(['Suppliers', 'Items', 'Cost comparison', 'Best supplier'], array_map(fn ($a) => $this->clean($a->textContent), iterator_to_array($x->query('//nav[contains(@class,"pr-tabs")]/a'))));
+        $this->assertSame(['Suppliers', 'Items', 'Cost comparison', 'Best supplier', 'Validation'], array_map(fn ($a) => $this->clean($a->textContent), iterator_to_array($x->query('//nav[contains(@class,"pr-tabs")]/a'))));
         $this->assertSame('Best supplier', $this->clean($x->query('//nav[contains(@class,"pr-tabs")]/a[contains(@class,"active")]')->item(0)->textContent));
     }
 

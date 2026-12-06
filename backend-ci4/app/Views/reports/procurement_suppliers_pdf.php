@@ -68,10 +68,10 @@ $head   = '<thead><tr><th class="nw">Order</th><th class="nw">Date</th><th>Item<
     <?php endforeach; ?>
 
     <?php $g = $report['grand']; ?>
-    <h2>Grand total</h2>
+    <h2>Orders placed in this period</h2>
     <table><tbody>
         <tr class="grand">
-            <td>Grand total &middot; <?= esc($period['label']) ?> (<?= $plural($g['lines'], 'line') ?>)</td>
+            <td>Orders placed in this period &middot; <?= esc($period['label']) ?> (<?= $plural($g['lines'], 'line') ?>)</td>
             <td class="num">Qty <?= number_format($g['quantity']) ?></td>
             <td class="num">Received <?= number_format($g['received']) ?></td>
             <td class="num"><?= $peso($g['amount']) ?></td>

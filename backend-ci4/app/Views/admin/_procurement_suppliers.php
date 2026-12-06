@@ -277,7 +277,7 @@ $scoreSeg     = static function (array $params) use ($url, $scorePeriod): string
         <?php endif; ?>
         <div class="sp-scroll"><table class="data-table inv-table sp-table" id="spGrandTotal"><tbody>
             <tr class="sp-total">
-                <td>Grand total &middot; <?= esc($period['label']) ?> (<?= $plural($g['lines'], 'line') ?>)</td>
+                <td>Orders placed in this period &middot; <?= esc($period['label']) ?> (<?= $plural($g['lines'], 'line') ?>)</td>
                 <td class="col-num">Qty <?= number_format($g['quantity']) ?></td>
                 <td class="col-num">Received <?= number_format($g['received']) ?></td>
                 <td class="col-num"><?= $peso($g['amount']) ?></td>

@@ -284,7 +284,7 @@ class SupplierProcurement
             fputcsv($out, ['Supplier total', self::safe($s['name']), '', '', $t['lines'] . ' lines', '', $t['quantity'], '', self::num($t['amount']), '', $t['received'], '']);
         }
         $g = $report['grand'];
-        fputcsv($out, ['Grand total', '', '', '', $g['lines'] . ' lines', '', $g['quantity'], '', self::num($g['amount']), '', $g['received'], '']);
+        fputcsv($out, ['Orders placed in this period', '', '', '', $g['lines'] . ' lines', '', $g['quantity'], '', self::num($g['amount']), '', $g['received'], '']);
         fputcsv($out, []);
         fputcsv($out, ['Period', ucfirst($period['type']), $period['from'] . ' to ' . $period['to']]);
         fputcsv($out, ['Basis', 'Real stock orders (order date in the period), Cancelled orders left out; quantity is what was ordered; Received is shown for Delivered orders only.']);
