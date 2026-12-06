@@ -42,7 +42,7 @@
     <?php if (!empty($error)): ?><div class="alert alert-danger"><?= esc($error) ?></div><?php endif; ?>
 
     <div class="pf-head">
-        <div class="pf-avatar"><?= esc(strtoupper(substr($supplier['company_name'] ?? '?', 0, 2))) ?></div>
+        <div class="pf-avatar"><?= esc(company_initials($supplier['company_name'] ?? '') ?: '?') ?></div>
         <div>
             <h4 class="mb-1"><?= esc($supplier['company_name'] ?? '') ?></h4>
             <div class="text-muted mb-2">Primary Supplier &middot; <?= esc($supplier['category'] ?? 'General supplier') ?></div>

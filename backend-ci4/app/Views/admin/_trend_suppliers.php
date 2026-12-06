@@ -38,6 +38,17 @@ $changeChip = static function (array $c): string {
 };
 $cmpText = 'vs ' . $cmp['label'] . ($cmp['same_days'] ? ' (same days)' : '');
 $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
+$sp      = $st['sample'];   // the SAMPLE purchase history (prepared by the researchers): always shown apart from real purchases
+$spOn    = $sp['on'];
+$spLegend = static fn (): string => '<span class="ts-sp-legend"><i class="ts-sw ts-hatch" style="--c: #5C6152"></i>' . esc($sp['legend']) . ' <span class="ts-badge">Sample</span></span>';
+// The stock check: always over the whole sample period, never the window (null when no sample is shown).
+$spStock = static fn (): string => $sp['stock_text'] !== null ? '<p class="ts-note" id="tsSampleStock">' . esc($sp['stock_text']) . '</p>' : '';
+// Single view: does this supplier have sample purchases in the window? Empty window: no sales, no purchases at all.
+$singleSp    = $single !== null && $spOn && $single['orders_sp'] > 0;
+$singleEmpty = $single !== null && $single['units'] === 0 && $single['cents'] === 0 && $single['orders'] === 0 && $single['orders_sp'] === 0;
+$reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($st['journal_match']
+    ? 'Real purchases match the Purchases Journal: ' . esc(SupplierTrend::peso($st['journal_cents'])) . ($spOn ? ' (sample excluded).' : '.')
+    : '<strong>Real purchases here (' . esc(SupplierTrend::peso($st['total']['cents_in'])) . ') do not match the Purchases Journal (' . esc(SupplierTrend::peso($st['journal_cents'])) . ').</strong>') . '</p>';
 ?>
 <style>
     .ts-actions { margin-left: auto; display: flex; gap: 8px; align-self: center; padding-bottom: 6px; }
@@ -82,6 +93,13 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
     .ts-table .name { white-space: nowrap; }
     .ts-table tr.ts-total td { font-weight: 700; border-bottom: 0; }
     .ts-scroll { overflow-x: auto; }
+    .ts-hatch { background: repeating-linear-gradient(135deg, var(--c) 0 1.5px, color-mix(in srgb, var(--c) 30%, #fff) 1.5px 4px); outline: 1px solid var(--c); outline-offset: -1px; }
+    .ts-sp-legend { color: #5C6152; }
+    .ts-card .ts-sp { margin-top: 2px; font-size: 13px; color: #3A3F33; font-variant-numeric: tabular-nums; }
+    .ts-card .value small { font-size: 12px; font-weight: 500; color: #5C6152; }
+    .ts-sp-note { font-size: 12px; color: #5C3D0B; background: #FDF6E3; border: 1px solid #EED89A; border-radius: 8px; padding: 6px 10px; margin: 8px 0 0; }
+    .ts-stale { font-size: 12px; color: #7A5A0B; background: #FBEFC9; border: 1px solid #EED89A; border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; }
+    .ts-table td.sp, .ts-table th.sp { background: #FDFBF4; }
 </style>
 
 <div class="ts-controls">
@@ -127,8 +145,14 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
         </div>
         <div class="ts-card" id="tsCardPurchases">
             <div class="label">Purchases received</div>
-            <div class="value"><?= $peso($total['cents_in']) ?></div>
-            <div class="sub"><?= esc($st['no_orders']) ?></div>
+            <?php if ($spOn): ?>
+                <div class="value"><?= $peso($total['cents_in']) ?> <small>real</small></div>
+                <?php if ($total['orders_sp'] > 0): ?><div class="ts-sp" id="tsCardSample">&middot; <?= $peso($total['cents_sp']) ?> sample <span class="ts-badge">Sample</span></div><?php endif; ?>
+                <div class="sub">Real and sample are never added together. <?= esc($st['orders_start'] !== null ? 'Real records start ' . (new DateTimeImmutable($st['orders_start']))->format('M j, Y') . '.' : 'No real orders recorded yet.') ?></div>
+            <?php else: ?>
+                <div class="value"><?= $peso($total['cents_in']) ?></div>
+                <div class="sub"><?= esc($st['no_orders']) ?></div>
+            <?php endif; ?>
         </div>
         <div class="ts-card" id="tsCardTop">
             <div class="label">Top supplier</div>
@@ -162,13 +186,19 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
 
     <div class="ts-chart">
         <h6>Purchases received by supplier <span>&middot; <?= esc($w['label']) ?></span></h6>
-        <p class="ts-cap"><?= esc(SupplierTrend::PURCHASES_CAPTION) ?></p>
+        <p class="ts-cap" id="tsBuyCaption"><?= esc($sp['caption']) ?></p>
+        <?php if ($sp['stale']): ?><p class="ts-stale" id="tsSampleStale"><?= esc($sp['stale_text']) ?></p><?php endif; ?>
         <div class="ts-legend" id="tsBuyLegend">
-            <?php foreach ($st['buy_series'] as $s): ?>
+            <?php $legend = []; foreach (array_merge($st['buy_series'], $st['buy_sp_series']) as $s) { $legend[$s['key']] ??= $s; } // each supplier once ?>
+            <?php foreach ($legend as $s): ?>
                 <span><i class="ts-sw" style="background: <?= esc($s['color'], 'attr') ?>"></i><?= esc($s['name']) ?><?= $badges($s) ?></span>
             <?php endforeach; ?>
+            <?php if ($spOn && $st['buy_sp_series'] !== []): ?><?= $spLegend() ?><?php endif; ?>
         </div>
-        <div class="ts-canvas"><canvas id="tsBuyChart" role="img" aria-label="Purchases received by supplier per period"></canvas></div>
+        <div class="ts-canvas"><canvas id="tsBuyChart" role="img" aria-label="Purchases received by supplier per period<?= $spOn ? ', real and sample' : '' ?>"></canvas></div>
+        <?php if ($spOn): ?><p class="ts-sp-note" id="tsSampleNote"><?= esc($sp['note']) ?></p><?php endif; ?>
+        <?= $spStock() ?>
+        <?= $reconcile() ?>
     </div>
 
     <div class="ts-chart">
@@ -182,10 +212,15 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
                         <th class="num">Sales (₱)</th>
                         <th class="num">Share</th>
                         <th class="num"><?= esc(preg_replace('/ \(same days\)$/', '', $st['vs_header'])) ?><?= str_ends_with($st['vs_header'], '(same days)') ? '<small>same days</small>' : '' ?></th>
-                        <th class="num">Units received</th>
-                        <th class="num">Purchases received (₱)</th>
-                        <th class="num">Orders received</th>
-                        <th>Last received</th>
+                        <th class="num">Units received<?= $spOn ? '<small>real</small>' : '' ?></th>
+                        <th class="num">Purchases received (₱)<?= $spOn ? '<small>real</small>' : '' ?></th>
+                        <th class="num">Orders received<?= $spOn ? '<small>real</small>' : '' ?></th>
+                        <th>Last received<?= $spOn ? '<small>real</small>' : '' ?></th>
+                        <?php if ($spOn): ?>
+                            <th class="num sp">Units received<small>sample</small></th>
+                            <th class="num sp">Purchases received (₱)<small>sample</small></th>
+                            <th class="num sp">Receipts<small>sample</small></th>
+                        <?php endif; ?>
                     </tr>
                 </thead>
                 <tbody>
@@ -200,10 +235,15 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
                             <td class="num"><?= $r['orders'] > 0 ? $plain($r['cents_in']) : '&mdash;' ?></td>
                             <td class="num"><?= $r['orders'] > 0 ? $r['orders'] : '&mdash;' ?></td>
                             <td class="name"><?= $r['last'] !== null ? esc((new DateTimeImmutable($r['last']))->format('M j, Y')) : '&mdash;' ?></td>
+                            <?php if ($spOn): ?>
+                                <td class="num sp"><?= $r['orders_sp'] > 0 ? number_format($r['units_sp']) : '&mdash;' ?></td>
+                                <td class="num sp"><?= $r['orders_sp'] > 0 ? $plain($r['cents_sp']) : '&mdash;' ?></td>
+                                <td class="num sp"><?= $r['orders_sp'] > 0 ? $r['orders_sp'] : '&mdash;' ?></td>
+                            <?php endif; ?>
                         </tr>
                     <?php endforeach; ?>
                     <?php if ($st['table'] === []): ?>
-                        <tr><td colspan="9" class="text-center py-4 ts-hint">No sales or purchases in this window.</td></tr>
+                        <tr><td colspan="<?= $spOn ? 12 : 9 ?>" class="text-center py-4 ts-hint">No sales or purchases in this window.</td></tr>
                     <?php endif; ?>
                     <tr class="ts-total">
                         <td>Total</td>
@@ -215,6 +255,11 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
                         <td class="num"><?= $plain($total['cents_in']) ?></td>
                         <td class="num"><?= $total['orders'] ?></td>
                         <td></td>
+                        <?php if ($spOn): ?>
+                            <td class="num sp" id="tsTotalSampleUnits"><?= number_format($total['units_sp']) ?></td>
+                            <td class="num sp" id="tsTotalSample"><?= $plain($total['cents_sp']) ?></td>
+                            <td class="num sp"><?= $total['orders_sp'] ?></td>
+                        <?php endif; ?>
                     </tr>
                 </tbody>
             </table>
@@ -224,15 +269,23 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
 <?php else: ?>
     <div class="ts-chart">
         <h6><?= esc($single['name']) ?> &middot; sales vs purchases received<?= $badges($single) ?> <span>&middot; <?= esc($w['label']) ?></span></h6>
-        <p class="ts-cap">Sales of items whose main supplier is <?= esc($single['name']) ?>, next to orders received from them.</p>
+        <p class="ts-cap">Sales of items whose main supplier is <?= esc($single['name']) ?>, next to orders received from them.<?= $spOn ? ' ' . esc($sp['caption']) : '' ?></p>
+        <?php if ($sp['stale']): ?><p class="ts-stale" id="tsSampleStale"><?= esc($sp['stale_text']) ?></p><?php endif; ?>
         <div class="ts-legend">
             <span><i class="ts-sw" style="background: <?= SupplierTrend::SALES_COLOR ?>"></i>Sales</span>
-            <span><i class="ts-sw" style="background: <?= SupplierTrend::PURCHASES_COLOR ?>"></i>Purchases received</span>
+            <span><i class="ts-sw" style="background: <?= SupplierTrend::PURCHASES_COLOR ?>"></i>Purchases received<?= $spOn ? ' (real)' : '' ?></span>
+            <?php if ($singleSp): ?><span class="ts-sp-legend"><i class="ts-sw ts-hatch" style="--c: <?= SupplierTrend::PURCHASES_COLOR ?>"></i><?= esc($sp['legend']) ?> <span class="ts-badge">Sample</span></span><?php endif; ?>
         </div>
         <div class="ts-canvas"><canvas id="tsSingleChart" role="img" aria-label="Sales vs purchases received per period"></canvas></div>
-        <?php if (in_array(true, $st['shaded'], true)): ?>
-            <p class="ts-note">Light bars = no orders recorded yet in that period (<?= $st['orders_start'] !== null ? 'orders start ' . esc((new DateTimeImmutable($st['orders_start']))->format('M j, Y')) : 'no orders recorded yet' ?>).</p>
+        <?php if ($spOn): ?>
+            <p class="ts-note" id="tsSingleTotals">Purchases received in this window: <?= $peso($single['cents_in']) ?> real<?php if ($singleSp): ?> &middot; <?= $peso($single['cents_sp']) ?> sample <span class="ts-badge">Sample</span><?php endif; ?></p>
+            <p class="ts-sp-note" id="tsSampleNote"><?= esc($sp['note']) ?></p>
+            <?= $spStock() ?>
         <?php endif; ?>
+        <?php if (in_array(true, $st['shaded'], true)): ?>
+            <p class="ts-note">Light bars = <?= $spOn ? esc(lcfirst($st['shade_text'])) : 'no orders recorded yet in that period (' . ($st['orders_start'] !== null ? 'orders start ' . esc((new DateTimeImmutable($st['orders_start']))->format('M j, Y')) : 'no orders recorded yet') . ')' ?>.</p>
+        <?php endif; ?>
+        <?= $reconcile() ?>
         <p class="ts-note"><?= esc(SupplierTrend::FOOTNOTE) ?> <a href="<?= esc(site_url('admin/procurement-report') . '?tab=suppliers', 'attr') ?>">Procurement Report &rsaquo; Suppliers</a>.</p>
     </div>
 <?php endif; ?>
@@ -244,10 +297,14 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
         'titles'     => array_column($st['periods'], 'label'),
         'soFar'      => $st['so_far_index'],
         'shadeUntil' => $st['shade_until'],
-        'shadeText'  => $st['no_orders'],
+        'shadeFrom'  => $st['shade_from'],
+        'shadeText'  => $st['shade_text'],
         'sales'      => array_map(static fn ($s) => ['name' => $s['name'], 'color' => $s['color'], 'values' => $s['values']], $st['sales_series']),
         'buy'        => array_map(static fn ($s) => ['name' => $s['name'], 'color' => $s['color'], 'values' => $s['values']], $st['buy_series']),
-        'single'     => $single === null ? null : ['sales' => $single['sales'], 'purchases' => $single['purchases']],
+        'buySp'      => array_map(static fn ($s) => ['name' => $s['name'], 'color' => $s['color'], 'values' => $s['values']], $st['buy_sp_series']),
+        'single'     => $single === null ? null : ['sales' => $single['sales'], 'purchases' => $single['purchases'], 'purchasesSp' => $singleSp ? $single['purchases_sp'] : null, 'spOn' => $spOn, 'empty' => $singleEmpty],
+        'emptyText'  => 'No sales or purchases in this window',
+        'minAxis'    => SupplierTrend::MIN_AXIS,
         'colors'     => ['sales' => SupplierTrend::SALES_COLOR, 'buy' => SupplierTrend::PURCHASES_COLOR, 'placeholder' => SupplierTrend::PLACEHOLDER_COLOR],
     ]) ?>;
     if (typeof Chart === 'undefined') return;
@@ -255,21 +312,57 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
     const full = v => '₱' + Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const short = v => v >= 1e6 ? '₱' + +(v / 1e6).toFixed(1) + 'M' : v >= 1000 ? '₱' + +(v / 1000).toFixed(1) + 'k' : '₱' + v;
 
-    // Periods before the first recorded order: shaded, with the text in the middle.
+    // Periods with no purchase records (before the first order, or the gap after the sample history): shaded, text in the middle.
     const shade = {
         id: 'tsShade',
         beforeDatasetsDraw(chart, args, opts) {
             if (!opts || opts.until < 0) return;
             const { ctx, chartArea: a, scales: { x } } = chart;
             const n = chart.data.labels.length;
+            const from = Math.max(0, opts.from || 0);
+            const left = from <= 0 ? a.left : (x.getPixelForValue(from - 1) + x.getPixelForValue(from)) / 2;
             const right = opts.until >= n - 1 ? a.right : (x.getPixelForValue(opts.until) + x.getPixelForValue(opts.until + 1)) / 2;
             ctx.save();
             ctx.fillStyle = '#F2F0EA';
-            ctx.fillRect(a.left, a.top, right - a.left, a.bottom - a.top);
+            ctx.fillRect(left, a.top, right - left, a.bottom - a.top);
             ctx.fillStyle = '#8A8D80';
             ctx.font = '12px Poppins, sans-serif';
             ctx.textAlign = 'center';
-            ctx.fillText(opts.text, (a.left + right) / 2, (a.top + a.bottom) / 2);
+            ctx.fillText(opts.text, (left + right) / 2, (a.top + a.bottom) / 2, Math.max(40, right - left - 8));
+            ctx.restore();
+        }
+    };
+    // Sample purchase bars: the supplier's colour, lighter and hatched.
+    const hatch = color => {
+        const c = document.createElement('canvas');
+        c.width = c.height = 8;
+        const g = c.getContext('2d');
+        g.fillStyle = '#fff';
+        g.fillRect(0, 0, 8, 8);
+        g.globalAlpha = 0.3;
+        g.fillStyle = color;
+        g.fillRect(0, 0, 8, 8);
+        g.globalAlpha = 1;
+        g.strokeStyle = color;
+        g.lineWidth = 1.5;
+        g.beginPath();
+        g.moveTo(0, 8); g.lineTo(8, 0);
+        g.moveTo(-2, 2); g.lineTo(2, -2);
+        g.moveTo(6, 10); g.lineTo(10, 6);
+        g.stroke();
+        return g.createPattern(c, 'repeat');
+    };
+    // A window with no sales and no purchases at all: say so in the middle of the chart.
+    const empty = {
+        id: 'tsEmpty',
+        afterDraw(chart, args, opts) {
+            if (!opts || !opts.on) return;
+            const { ctx, chartArea: a } = chart;
+            ctx.save();
+            ctx.fillStyle = '#5C6152';
+            ctx.font = '13px Poppins, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(opts.text, (a.left + a.right) / 2, a.top + (a.bottom - a.top) * 0.4);
             ctx.restore();
         }
     };
@@ -304,10 +397,11 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
         }, extra || {}),
         scales: {
             x: { stacked, grid: { display: false } },
-            y: { stacked, beginAtZero: true, grid: { color: '#EEECE5' }, ticks: { callback: short, maxTicksLimit: 6 } }
+            y: { stacked, beginAtZero: true, suggestedMax: TS.minAxis, grid: { color: '#EEECE5' }, ticks: { callback: short, maxTicksLimit: 6 } }
         }
     });
     const stackedSets = list => list.map(s => ({ label: s.name, data: s.values, backgroundColor: s.color, borderWidth: 0, maxBarThickness: 56 }));
+    const sampleSets = list => list.map(s => ({ label: s.name + ' (sample)', data: s.values, backgroundColor: hatch(s.color), borderColor: s.color, borderWidth: 1, maxBarThickness: 56 }));
 
     document.fonts.load('600 12px Poppins').catch(() => {}).finally(() => {
         Chart.defaults.font.family = "'Poppins', sans-serif";
@@ -318,25 +412,33 @@ $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
         }
         const buyEl = document.getElementById('tsBuyChart');
         if (buyEl) {
-            new Chart(buyEl, { type: 'bar', data: { labels: TS.labels, datasets: stackedSets(TS.buy) },
-                options: base(true, { tsShade: { until: TS.shadeUntil, text: TS.shadeText } }), plugins: [shade, soFar] });
+            new Chart(buyEl, { type: 'bar', data: { labels: TS.labels, datasets: stackedSets(TS.buy).concat(sampleSets(TS.buySp)) },
+                options: base(true, { tsShade: { from: TS.shadeFrom, until: TS.shadeUntil, text: TS.shadeText } }), plugins: [shade, soFar] });
         }
         const oneEl = document.getElementById('tsSingleChart');
         if (oneEl && TS.single) {
-            const top = Math.max(1, ...TS.single.sales, ...TS.single.purchases.map(v => v || 0));
-            const stub = top * 0.012; // the thin light bar for a period with no orders recorded yet
+            const sp = TS.single.purchasesSp;
+            const top = Math.max(TS.minAxis, ...TS.single.sales, ...TS.single.purchases.map((v, i) => (v || 0) + (sp ? sp[i] || 0 : 0)));
+            const stub = top * 0.012; // the thin light bar for a period with no orders recorded yet (axis at least TS.minAxis)
             const buys = TS.single.purchases.map(v => v === null ? stub : v);
             const opts = base(false);
+            // Sales in one stack, real + sample purchases in another (never one number: the tooltip shows each).
+            opts.scales.x.stacked = true;
+            opts.scales.y.stacked = true;
             opts.plugins.tooltip.callbacks.label = c => c.datasetIndex === 1 && TS.single.purchases[c.dataIndex] === null
-                ? 'Purchases received: no orders recorded yet' : `${c.dataset.label}: ${full(c.raw)}`;
+                ? 'Purchases received: no purchase records' : (c.raw === null ? null : `${c.dataset.label}: ${full(c.raw)}`);
+            const sets = [
+                { label: 'Sales', data: TS.single.sales, backgroundColor: TS.colors.sales, borderWidth: 0, maxBarThickness: 28, stack: 's' },
+                { label: TS.single.spOn ? 'Purchases received (real)' : 'Purchases received', data: buys, backgroundColor: TS.single.purchases.map(v => v === null ? TS.colors.placeholder : TS.colors.buy), borderWidth: 0, maxBarThickness: 28, stack: 'p' }
+            ];
+            if (sp) {
+                sets.push({ label: 'Purchases received (sample)', data: sp, backgroundColor: hatch(TS.colors.buy), borderColor: TS.colors.buy, borderWidth: 1, maxBarThickness: 28, stack: 'p' });
+            }
             new Chart(oneEl, {
                 type: 'bar',
-                data: { labels: TS.labels, datasets: [
-                    { label: 'Sales', data: TS.single.sales, backgroundColor: TS.colors.sales, borderWidth: 0, maxBarThickness: 28 },
-                    { label: 'Purchases received', data: buys, backgroundColor: TS.single.purchases.map(v => v === null ? TS.colors.placeholder : TS.colors.buy), borderWidth: 0, maxBarThickness: 28 }
-                ] },
-                options: opts,
-                plugins: [soFar]
+                data: { labels: TS.labels, datasets: sets },
+                options: Object.assign(opts, { plugins: Object.assign(opts.plugins, { tsEmpty: { on: TS.single.empty, text: TS.emptyText } }) }),
+                plugins: [soFar, empty]
             });
         }
     });

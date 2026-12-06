@@ -27,6 +27,13 @@ $change = static fn (array $c): string => match ($c['kind']) {
 };
 $cmpText = 'vs ' . $cmp['label'] . ($cmp['same_days'] ? ' (same days)' : '');
 $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'], static fn ($r) => $r['key'] === $single['key']));
+$sp      = $d['sample'];   // the SAMPLE purchase history: shown apart from the real purchases, never added to them
+$spOn    = $sp['on'];
+$stock   = $sp['stock_text']; // whole sample period, never the window (null when no sample is shown)
+$singleSp = $single !== null && $spOn && $single['orders_sp'] > 0;
+$reconcile = $d['journal_match']
+    ? 'Real purchases match the Purchases Journal: ' . SupplierTrend::peso($d['journal_cents']) . ($spOn ? ' (sample excluded).' : '.')
+    : 'Real purchases here (' . SupplierTrend::peso($total['cents_in']) . ') do not match the Purchases Journal (' . SupplierTrend::peso($d['journal_cents']) . ').';
 ?>
 <!DOCTYPE html>
 <html>
@@ -61,6 +68,9 @@ $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'
     .card-value.text { font-size: 12px; padding: 3px 0 2px; }
     .card-sub { font-size: 8px; color: #5C6152; }
     .chart { margin: 6px 0; page-break-inside: avoid; }
+    .sp-note { font-size: 8.5px; color: #5C3D0B; background: #FDF6E3; border: 1px solid #EED89A; padding: 4px 6px; margin: 4px 0; }
+    .badge { font-size: 7.5px; font-weight: bold; color: #7A5A0B; background: #FBEFC9; border: 1px solid #EED89A; padding: 0 3px; }
+    table.data td.sp { background: #FDFBF4; }
 </style>
 </head>
 <body>
@@ -84,8 +94,14 @@ $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'
         </td>
         <td>
             <div class="card-label">Purchases received</div>
-            <div class="card-value"><?= $peso($total['cents_in']) ?></div>
-            <div class="card-sub"><?= esc($d['no_orders']) ?></div>
+            <?php if ($spOn): ?>
+                <div class="card-value"><?= $peso($total['cents_in']) ?> <span class="card-sub">real</span></div>
+                <?php if ($total['orders_sp'] > 0): ?><div class="card-sub">· <?= $peso($total['cents_sp']) ?> sample <span class="badge">Sample</span></div><?php endif; ?>
+                <div class="card-sub">Real and sample are never added together.</div>
+            <?php else: ?>
+                <div class="card-value"><?= $peso($total['cents_in']) ?></div>
+                <div class="card-sub"><?= esc($d['no_orders']) ?></div>
+            <?php endif; ?>
         </td>
         <td>
             <div class="card-label">Top supplier</div>
@@ -111,15 +127,26 @@ $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'
     <div class="chart"><img src="<?= $charts['sales'] ?>" width="680" height="230" alt="Sales by supplier"></div>
 
     <h2>Purchases received by supplier</h2>
-    <p class="note"><?= esc(SupplierTrend::PURCHASES_CAPTION) ?></p>
+    <p class="note"><?= esc($sp['caption']) ?></p>
+    <?php if ($sp['stale']): ?><p class="sp-note"><?= esc($sp['stale_text']) ?></p><?php endif; ?>
     <div class="chart"><img src="<?= $charts['buy'] ?>" width="680" height="230" alt="Purchases received by supplier"></div>
+    <?php if ($spOn): ?><p class="sp-note"><?= esc($sp['legend']) ?><?= $d['buy_sp_series'] !== [] ? ' (hatched bars)' : '' ?>. <?= esc($sp['note']) ?></p><?php endif; ?>
+    <?php if ($stock !== null): ?><p class="note"><?= esc($stock) ?></p><?php endif; ?>
+    <p class="note"><?= esc($reconcile) ?></p>
 <?php else: ?>
     <h2><?= esc($single['name']) ?> · sales vs purchases received</h2>
-    <p class="note">Sales of items whose main supplier is <?= esc($single['name']) ?>, next to orders received from them.</p>
+    <p class="note">Sales of items whose main supplier is <?= esc($single['name']) ?>, next to orders received from them.<?= $spOn ? ' ' . esc($sp['caption']) : '' ?></p>
+    <?php if ($sp['stale']): ?><p class="sp-note"><?= esc($sp['stale_text']) ?></p><?php endif; ?>
     <div class="chart"><img src="<?= $charts['single'] ?>" width="680" height="230" alt="Sales vs purchases received"></div>
-    <?php if (in_array(true, $d['shaded'], true)): ?>
-        <p class="note">Light bars = no orders recorded yet in that period (<?= $d['orders_start'] !== null ? 'orders start ' . esc((new DateTimeImmutable($d['orders_start']))->format('M j, Y')) : 'no orders recorded yet' ?>).</p>
+    <?php if ($spOn): ?>
+        <p class="note">Purchases received in this window: <?= $peso($single['cents_in']) ?> real<?php if ($singleSp): ?> · <?= $peso($single['cents_sp']) ?> sample <span class="badge">Sample</span><?php endif; ?></p>
+        <p class="sp-note"><?= esc($sp['legend']) ?><?= $singleSp ? ' (hatched bars)' : '' ?>. <?= esc($sp['note']) ?></p>
+        <?php if ($stock !== null): ?><p class="note"><?= esc($stock) ?></p><?php endif; ?>
     <?php endif; ?>
+    <?php if (in_array(true, $d['shaded'], true)): ?>
+        <p class="note">Light bars = <?= $spOn ? esc(lcfirst($d['shade_text'])) : 'no orders recorded yet in that period (' . ($d['orders_start'] !== null ? 'orders start ' . esc((new DateTimeImmutable($d['orders_start']))->format('M j, Y')) : 'no orders recorded yet') . ')' ?>.</p>
+    <?php endif; ?>
+    <p class="note"><?= esc($reconcile) ?></p>
 <?php endif; ?>
 
 <h2>Suppliers ranked by sales</h2>
@@ -127,8 +154,9 @@ $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'
     <thead>
         <tr>
             <th>Supplier</th><th class="num">Units sold</th><th class="num">Sales (₱)</th><th class="num">Share</th>
-            <th class="num"><?= esc($d['vs_header']) ?></th><th class="num">Units received</th><th class="num">Purchases received (₱)</th>
-            <th class="num">Orders received</th><th>Last received</th>
+            <th class="num"><?= esc($d['vs_header']) ?></th><th class="num">Units received<?= $spOn ? ' (real)' : '' ?></th><th class="num">Purchases received (₱)<?= $spOn ? ' (real)' : '' ?></th>
+            <th class="num">Orders received<?= $spOn ? ' (real)' : '' ?></th><th>Last received<?= $spOn ? ' (real)' : '' ?></th>
+            <?php if ($spOn): ?><th class="num">Units received (sample)</th><th class="num">Purchases received (₱) (sample)</th><th class="num">Receipts (sample)</th><?php endif; ?>
         </tr>
     </thead>
     <tbody>
@@ -143,10 +171,15 @@ $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'
                 <td class="num"><?= $r['orders'] > 0 ? $plain($r['cents_in']) : '—' ?></td>
                 <td class="num"><?= $r['orders'] > 0 ? $r['orders'] : '—' ?></td>
                 <td class="nowrap"><?= $r['last'] !== null ? esc((new DateTimeImmutable($r['last']))->format('M j, Y')) : '—' ?></td>
+                <?php if ($spOn): ?>
+                    <td class="num sp"><?= $r['orders_sp'] > 0 ? number_format($r['units_sp']) : '—' ?></td>
+                    <td class="num sp"><?= $r['orders_sp'] > 0 ? $plain($r['cents_sp']) : '—' ?></td>
+                    <td class="num sp"><?= $r['orders_sp'] > 0 ? $r['orders_sp'] : '—' ?></td>
+                <?php endif; ?>
             </tr>
         <?php endforeach; ?>
         <?php if ($rows === []): ?>
-            <tr><td colspan="9">No sales or purchases in this window.</td></tr>
+            <tr><td colspan="<?= $spOn ? 12 : 9 ?>">No sales or purchases in this window.</td></tr>
         <?php endif; ?>
         <?php if ($single === null): ?>
             <tr class="total">
@@ -154,6 +187,9 @@ $rows    = $single === null ? $d['table'] : array_values(array_filter($d['table'
                 <td class="num"><?= $total['cents'] > 0 ? '100%' : '—' ?></td><td class="num"><?= esc(SupplierTrend::changeText($total['change'])) ?></td>
                 <td class="num"><?= number_format($total['units_in']) ?></td><td class="num"><?= $plain($total['cents_in']) ?></td>
                 <td class="num"><?= $total['orders'] ?></td><td></td>
+                <?php if ($spOn): ?>
+                    <td class="num sp"><?= number_format($total['units_sp']) ?></td><td class="num sp"><?= $plain($total['cents_sp']) ?></td><td class="num sp"><?= $total['orders_sp'] ?></td>
+                <?php endif; ?>
             </tr>
         <?php endif; ?>
     </tbody>

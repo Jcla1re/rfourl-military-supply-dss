@@ -36,7 +36,7 @@
             <div class="im-body">
                 <?php // Empty start only: the supplier comes first and decides which items can be added. ?>
                 <section class="im-section" id="poChooseSection" hidden>
-                    <h3 class="im-section-title"><i class="bi bi-truck" aria-hidden="true"></i> Supplier</h3>
+                    <h3 class="im-section-title"><i class="bi bi-shop" aria-hidden="true"></i> Supplier</h3>
                     <div class="im-field">
                         <label for="poSupplierChoose">Supplier</label>
                         <select name="supplier_id" id="poSupplierChoose" aria-describedby="poChooseHelp poChooseWarn" disabled>

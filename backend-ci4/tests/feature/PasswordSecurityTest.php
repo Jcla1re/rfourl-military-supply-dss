@@ -477,6 +477,48 @@ final class PasswordSecurityTest extends CIUnitTestCase
         }
     }
 
+    public function testAFailedSignInShowsBothLinesOfTheRedBoxAtOneSize(): void
+    {
+        // A real wrong password, then the sign-in page it redirects to (with that request's flash data).
+        $this->post('login', ['username' => 'cashier1', 'password' => 'wrong-password-1'])->assertRedirectTo(site_url('login'));
+        $error = $this->flash('error');
+        $left  = $this->flash('tries_left');
+        $this->assertSame(self::WRONG, $error);
+        $this->assertSame(2, $left);
+
+        $body = (string) $this->withSession([
+            'error' => $error, 'tries_left' => $left, '__ci_vars' => ['error' => 'new', 'tries_left' => 'new'],
+        ])->get('login')->response()->getBody();
+
+        // The message in its own span (escaped as before), the tries-left line under it, in one red box.
+        $this->assertStringContainsString(
+            '<div class="auth-alert is-error" role="alert"><span class="auth-alert-main">' . esc(self::WRONG) . '</span>',
+            $body
+        );
+        $this->assertMatchesRegularExpression(
+            '#<span class="auth-alert-main">[^<]*</span>\s*<div class="auth-tries">2 tries left before sign-in is locked for 60 seconds\.</div>\s*</div>#',
+            $body
+        );
+
+        // Both lines 14px and the same red (no opacity on the tries-left line); the message medium (500),
+        // the tries-left line regular (400). Colours unchanged.
+        $css = str_replace("\r\n", "\n", (string) file_get_contents(FCPATH . 'assets/css/auth-theme.css'));
+        $this->assertStringContainsString("\n.auth-alert-main { font-weight: 500; }\n", $css);
+        $this->assertStringContainsString("\n.auth-tries { margin-top: 4px; font-size: 0.875rem; font-weight: 400; }\n", $css);
+        $this->assertDoesNotMatchRegularExpression('/\.auth-tries \{[^}]*opacity/', $css, 'the same red as the message');
+        $this->assertMatchesRegularExpression('/\.auth-alert,\n\.split-body \.auth-notice \{[^}]*font-size: 0\.875rem;/', $css, 'the message is 0.875rem too');
+        $this->assertStringContainsString('.auth-alert.is-error { background: #FBEAE8; border: 1px solid #EBB9B3; color: #8A1F16; }', $css);
+        $this->assertSame(1, substr_count($css, 'auth-alert-main'), 'one rule');
+    }
+
+    public function testOnlyTheSignInPageUsesTheMessageSpan(): void
+    {
+        foreach (['forgot.php', 'forgot_check.php', 'forgot_new_password.php', '_messages.php', '_layout.php'] as $file) {
+            $this->assertStringNotContainsString('auth-alert-main', (string) file_get_contents(APPPATH . 'Views/auth/' . $file), $file);
+        }
+        $this->assertStringNotContainsString('auth-alert-main', (string) file_get_contents(APPPATH . 'Views/staff/set_password.php'));
+    }
+
     public function testALockedPageDisablesTheButtonWithTheCountdown(): void
     {
         $body = (string) $this->withSession([
