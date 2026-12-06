@@ -1,6 +1,7 @@
 <?php
 
 use App\Libraries\DemandProjection;
+use App\Libraries\DssValidation;
 use App\Libraries\OrderSuggestion;
 use App\Libraries\ProjectionValidation;
 use App\Libraries\TrendReport;
@@ -141,35 +142,54 @@ final class ProjectionValidationPageTest extends CIUnitTestCase
         $this->assertSame(43.0, $projection['months'][4]['projection']);
     }
 
-    public function testThePageShowsTheTableTheLineTheCoverageAndTheRangeName(): void
+    public function testThePageShowsTheLikelyRangeAndNoValidationTechnicalities(): void
     {
         $this->seedFiveYears();
         $this->realSales('2025-12-31');
-        $x = $this->page('tab=projection');
+        $x    = $this->page('tab=projection');
+        $html = (string) $x->document->textContent;
 
-        $this->assertSame(3, $x->query('//table[@id="projValidationTable"]/tbody/tr')->length);
-        $this->assertSame(24, $x->query('//table[@id="projValidationMonths"]/tbody/tr')->length);
-        $this->assertStringContainsString('benchmark', self::text($x, '//*[@id="projValidationLine"]'));
-        $this->assertMatchesRegularExpression('/^Actual sales fell inside this range in \d+ of 24 past months\.$/', self::text($x, '//*[@id="projCoverage"]'));
-        $this->assertStringContainsString('In 95% range', self::text($x, '//table[@id="projValidationTable"]/thead'));
-        $this->assertStringContainsString('80% range (Monte Carlo, 1,000 runs)', self::text($x, '//div[contains(@class,"card-head")]//p[contains(@class,"card-sub") and contains(., "Monte Carlo")]'));
+        $this->assertNull($x->query('//*[@id="projValidation"]')->item(0), 'The validation card is gone.');
+        $this->assertNull($x->query('//table[@id="projValidationTable"]')->item(0));
+        $this->assertNull($x->query('//table[@id="projValidationMonths"]')->item(0));
+        $this->assertNull($x->query('//a[@id="projValidationCsv"]')->item(0));
+        $this->assertNull($x->query('//*[@id="projCoverage"]')->item(0));
+        foreach (['Monte Carlo', '1,000 runs', 'MAE', 'WAPE', 'Month by month', 'Holdout', '80%', 'In 95% range'] as $word) {
+            $this->assertStringNotContainsString($word, $html, $word . ' is not in the owner\'s view.');
+        }
+        $this->assertStringContainsString('with the likely range and the same month last year', self::text($x, '//div[contains(@class,"card-head")]//p[contains(@class,"card-sub") and contains(., "likely range")]'));
+
         $script = self::text($x, '//script[contains(., "projectionChart")]');
-        $this->assertStringContainsString('"low80"', $script);
+        $this->assertStringContainsString('"low80"', $script, 'The band is still drawn.');
+        $this->assertStringContainsString("const rangeName = 'Likely range'", $script);
+        $this->assertStringContainsString("Range of likely sales, based on past years' daily sales. Actual sales can fall outside it, especially in busy months.", $script);
         $this->assertStringContainsString('Past years, lowest to highest', $script, 'Min–max stays in the tooltip.');
-        $this->assertStringNotContainsString('ABC', self::text($x, '//*[@id="projValidation"]'));
-        $this->assertNull($x->query('//*[@id="projValidationSupplier"]')->item(0));
-        $this->assertNotNull($x->query('//a[@id="projValidationCsv"]')->item(0));
+        $this->assertStringNotContainsString('80% range', $script);
+    }
+
+    public function testTheBandHasTheSameValuesAsBefore(): void
+    {
+        $this->seedFiveYears();
+        $this->realSales('2025-12-31');
+        $scope      = self::scope('all', null, 'All items');
+        $projection = DemandProjection::build($scope);
+
+        $this->assertSame(
+            ProjectionValidation::build($scope, $projection['months'])['ranges'],
+            ProjectionValidation::ranges($scope, $projection['months']),
+            'ranges() is the same Monte Carlo as the full validation, so the band did not move.'
+        );
+        $x = $this->page('tab=projection');
+        $this->assertStringContainsString(json_encode(ProjectionValidation::ranges($scope, $projection['months']), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT), self::text($x, '//script[contains(., "projectionChart")]'));
     }
 
     public function testWithoutAHistoryEndNothingIsValidated(): void
     {
         $this->seedFiveYears();
-        $x = $this->page('tab=projection');
+        $v = ProjectionValidation::build(self::scope('all', null, 'All items'));
 
-        $message = "Set 'Official history ends' in Settings to see the validation.";
-        $this->assertSame($message, self::text($x, '//*[@id="projValidationMessage"]'));
-        $this->assertSame($message, self::text($x, '//*[@id="projCoverage"]'));
-        $this->assertNull($x->query('//table[@id="projValidationTable"]')->item(0));
+        $this->assertSame('no_history_end', $v['status']);
+        $this->assertSame("Set 'Official history ends' in Settings to see the validation.", $v['message']);
     }
 
     public function testOneItemOrSupplierNeedsEnoughSales(): void
@@ -177,19 +197,13 @@ final class ProjectionValidationPageTest extends CIUnitTestCase
         $this->seedFiveYears();
         $this->realSales('2025-12-31');
 
-        $few = $this->page('tab=projection&item=P-2');
-        $this->assertSame('Too few sales to validate this item.', self::text($few, '//*[@id="projValidationMessage"]'));
-        $this->assertNull($few->query('//a[@id="projValidationCsv"]')->item(0));
-
-        $this->assertNotNull($this->page('tab=projection&item=P-3')->query('//table[@id="projValidationTable"]')->item(0), '24 a year is enough.');
-
-        $supplier = $this->page('tab=projection&supplier=SUP-002');
-        $this->assertNotNull($supplier->query('//table[@id="projValidationTable"]')->item(0));
-        $this->assertSame("Supplier validation uses each item's current main supplier.", self::text($supplier, '//*[@id="projValidationSupplier"]'));
+        $this->assertSame('Too few sales to validate this item.', ProjectionValidation::build(self::scope('item', 'P-2'))['message']);
+        $this->assertSame('ok', ProjectionValidation::build(self::scope('item', 'P-3'))['status'], '24 a year is enough.');
+        $this->assertSame("Supplier validation uses each item's current main supplier.", ProjectionValidation::build(self::scope('supplier', 'SUP-002'))['supplierNote']);
 
         $this->db->table('products')->where('item_id', 'P-3')->update(['supplier_id' => 'SUP-001']);
         $this->db->table('products')->where('item_id', 'P-2')->update(['supplier_id' => 'SUP-002']);
-        $this->assertSame('Too few sales to validate this supplier.', self::text($this->page('tab=projection&supplier=SUP-002'), '//*[@id="projValidationMessage"]'));
+        $this->assertSame('Too few sales to validate this supplier.', ProjectionValidation::build(self::scope('supplier', 'SUP-002'))['message']);
     }
 
     public function testTheCsvListsAllItemsAndEverySupplier(): void
@@ -197,10 +211,8 @@ final class ProjectionValidationPageTest extends CIUnitTestCase
         $this->seedFiveYears();
         $this->realSales('2025-12-31');
 
-        $result = $this->asOwner()->get('admin/trend-analysis/projection/validation/csv');
-        $result->assertStatus(200);
-        $this->assertStringContainsString('sales-demand-trends-validation-all-2026-08-15.csv', $result->response()->getHeaderLine('Content-Disposition'));
-        $rows = array_map(static fn ($line) => str_getcsv($line), explode("\n", trim((string) $result->response()->getBody())));
+        $csv  = ProjectionValidation::exportCsv();
+        $rows = array_map(static fn ($line) => str_getcsv($line), explode("\n", trim($csv)));
 
         $this->assertSame(ProjectionValidation::CSV_HEADER, $rows[0]);
         $this->assertSame(['All items', '2024', '12'], array_slice($rows[1], 0, 3));
@@ -208,32 +220,56 @@ final class ProjectionValidationPageTest extends CIUnitTestCase
         $this->assertSame(['All items', 'Quiapo Patches Co', 'Tactical Gear Inc'], $scopes);
         $this->assertContains([ProjectionValidation::SUPPLIER_NOTE], $rows);
         $this->assertContains(ProjectionValidation::CSV_MONTH_HEADER, $rows);
-
-        $item = (string) $this->asOwner()->get('admin/trend-analysis/projection/validation/csv?item=P-1')->response()->getBody();
-        $this->assertStringContainsString('"Pants (S)",2024,12,20.0,50.0,20.0,10.0,25.0,no,', $item);
-        $this->assertStringNotContainsString('Tactical', $item);
     }
 
-    public function testOnlyTheOwnerCanExportIt(): void
+    public function testTheCommandWritesThatCsvOutsidePublicAndTheRoutesAreGone(): void
     {
-        $this->asStaff()->get('admin/trend-analysis/projection/validation/csv')->assertRedirectTo(site_url('login'));
+        $this->seedFiveYears();
+        $this->realSales('2025-12-31');
+        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'projval-' . bin2hex(random_bytes(4));
+        mkdir($dir);
+        DssValidation::useDirectory($dir);
+
+        try {
+            command('projection:validate');
+            $file = $dir . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . 'projection-validation-2026-08-15.csv';
+
+            $this->assertFileExists($file);
+            $this->assertSame(ProjectionValidation::exportCsv(), file_get_contents($file), 'The command writes exactly the CSV the old button gave.');
+            $this->assertStringNotContainsString(realpath(FCPATH), realpath($file), 'Not under public/.');
+        } finally {
+            foreach (glob($dir . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
+                @unlink($f);
+            }
+            @rmdir($dir . DIRECTORY_SEPARATOR . 'exports');
+            @rmdir($dir);
+            DssValidation::useDirectory(null);
+        }
+
+        $this->expectException(\CodeIgniter\Exceptions\PageNotFoundException::class);
+        $this->asOwner()->get('admin/trend-analysis/projection/validation/csv');
     }
 
-    public function testThePdfSectionCarriesTheValidation(): void
+    public function testThePdfHasTheLikelyRangeColumnAndNoValidationTable(): void
     {
         $this->seedFiveYears();
         $this->realSales('2025-12-31');
         $scope      = self::scope('item', 'P-1', 'Pants (S)');
         $projection = DemandProjection::build($scope);
         $method     = new \ReflectionMethod(TrendReport::class, 'projection');
-        $section = $method->invoke(null, ['projection' => $projection, 'validation' => ProjectionValidation::build($scope, $projection['months'])]);
+        $section    = $method->invoke(null, ['projection' => $projection, 'ranges' => ProjectionValidation::ranges($scope, $projection['months'])]);
 
-        $this->assertSame(['label' => '2024', 'mae' => '20.0', 'wape' => '50.0%', 'bias' => '+20.0', 'naive_wape' => '25.0%', 'beats' => 'No'], array_slice($section['validation']['rows'][0], 0, 6));
+        $this->assertArrayNotHasKey('validation', $section);
         $this->assertMatchesRegularExpression('/^[\d,]+ – [\d,]+$/u', $section['rows'][0]['range80']);
         $this->assertSame('30 – 50', $section['rows'][4]['range'], 'The past-years range stays in the PDF (January 2027).');
 
         $result = $this->asOwner()->get('admin/trend-analysis/pdf?item=P-1');
         $result->assertStatus(200);
         $this->assertStringStartsWith('%PDF', $result->response()->getBody());
+
+        $html = view('admin/trend_analysis_pdf', ['r' => ['projection' => $section]] + array_fill_keys(['generatedAt'], ''));
+        $this->assertStringContainsString('Likely range', $html);
+        $this->assertStringNotContainsString('Monte Carlo', $html);
+        $this->assertStringNotContainsString('Holdout year', $html);
     }
 }

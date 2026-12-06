@@ -7,39 +7,29 @@ use CodeIgniter\CLI\BaseCommand;
 use CodeIgniter\CLI\CLI;
 
 /**
- * Validates the DSS outputs (Procurement Report > Validation): the policy backtest and Monte Carlo, and the K-Means
- * cluster-validity scores. Read-only: it never changes a DSS result; the answer is cached in writable/dss-validation.json.
- * Needs the K-Means service (ml-service) for the as-of classes. Takes a few minutes. Started from the page by the
- * owner's "Run validation" button (--locked --by <user_id>), or by hand.
+ * Validates the DSS outputs for the paper: the policy backtest (system against the owner's rule, 2023-2025, both bulk
+ * scenarios), Monte Carlo service levels and the K-Means cluster-validity scores. Read-only for the DSS: it never
+ * changes a DSS result. The answer is cached in writable/dss-validation.json and also written as a CSV to
+ * writable/exports/dss-validation-<run date>.csv (outside public/, git-ignored). Needs the K-Means service
+ * (ml-service) for the as-of classes. Takes a few minutes; not shown in the app.
  */
 class DssValidate extends BaseCommand
 {
     protected $group       = 'DSS';
     protected $name        = 'dss:validate';
-    protected $description = 'Validate the DSS (policy backtest, Monte Carlo, K-Means validity). Read-only; the result is cached for the Validation tab.';
-    protected $options     = [
-        '--locked' => 'The run lock was already taken by the caller.',
-        '--by'     => 'User ID of the owner who clicked "Run validation".',
-    ];
+    protected $description = 'Validate the DSS for the paper (policy backtest, Monte Carlo, K-Means validity): caches the result and writes writable/exports/dss-validation-<date>.csv. Read-only.';
 
     public function run(array $params)
     {
-        $preLocked = array_key_exists('locked', $params) || CLI::getOption('locked') !== null || in_array('--locked', $_SERVER['argv'] ?? [], true);
-        if (! $preLocked && ! DssValidation::acquireLock()) {
+        // One run at a time (a lock file in writable/).
+        if (! DssValidation::acquireLock()) {
             CLI::write('Another validation run is in progress - skipped.', 'yellow');
 
             return;
         }
 
-        $byId  = (int) ($params['by'] ?? CLI::getOption('by') ?? 0);
-        $actor = null;
-        if ($byId > 0) {
-            $user  = db_connect()->table('users')->select('user_id, username, role')->where('user_id', $byId)->get()->getRowArray();
-            $actor = $user ?: ['user_id' => $byId, 'username' => 'user #' . $byId, 'role' => null];
-        }
+        $result = DssValidation::run(null, null, null, ['progress' => static fn (string $m) => CLI::write($m)]);
 
-        $result = DssValidation::run($actor, null, null, ['progress' => static fn (string $m) => CLI::write($m)]);
-
-        CLI::write($result['ok'] ? 'DSS validation saved.' : 'DSS validation failed: ' . $result['error'], $result['ok'] ? 'green' : 'red');
+        CLI::write($result['ok'] ? 'DSS validation saved. CSV: ' . $result['csv'] : 'DSS validation failed: ' . $result['error'], $result['ok'] ? 'green' : 'red');
     }
 }

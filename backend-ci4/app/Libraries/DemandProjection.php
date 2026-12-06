@@ -298,4 +298,39 @@ class DemandProjection
 
         return self::assemble(self::units($scope, $shop['real']), $shop['months'], $shop['first'], $shop['last'], $today ?? RealSales::today(), $shop['real'], $scope);
     }
+
+    /**
+     * Suppliers that are the main supplier of at least one active size (id => label, by name), plus "No main
+     * supplier" when an active size has none (or one that no longer exists).
+     *
+     * @return array<string, string>
+     */
+    public static function supplierOptions(): array
+    {
+        $rows = db_connect()->table('products p')
+            ->select('p.supplier_id, s.supplier_id AS found, s.company_name, s.is_sample, s.is_active')
+            ->join('suppliers s', 's.supplier_id = p.supplier_id', 'left')
+            ->where('p.is_active', 1)
+            ->groupBy('p.supplier_id, s.supplier_id, s.company_name, s.is_sample, s.is_active')
+            ->get()->getResultArray();
+
+        $options = [];
+        $none    = false;
+        foreach ($rows as $r) {
+            if ($r['found'] === null) {
+                $none = true;
+
+                continue;
+            }
+            $options[(string) $r['found']] = SupplierTrend::supplierLabel([
+                'name' => (string) ($r['company_name'] ?? $r['found']), 'sample' => (int) $r['is_sample'] === 1, 'archived' => (int) $r['is_active'] === 0,
+            ]);
+        }
+        natcasesort($options);
+        if ($none) {
+            $options[self::NONE] = SupplierTrend::NONE_NAME;
+        }
+
+        return $options;
+    }
 }

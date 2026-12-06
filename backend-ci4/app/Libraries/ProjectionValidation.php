@@ -317,10 +317,7 @@ class ProjectionValidation
         $daily    = self::daily($scope, $shop['real']);
         $complete = static fn (int $y, int $m): bool => DemandProjection::isCompleteMonth($y, $m, $shop['months'], $shop['first'], $shop['last'], $shop['real']);
 
-        $ranges = [];
-        foreach ($projected as $p) {
-            $ranges[] = $p['projection'] === null ? null : self::simulate($daily, $p['years'], $p['year'], $p['month']);
-        }
+        $ranges = self::rangesFrom($daily, $projected);
 
         return self::evaluate($units, $daily, $complete, $shop['real']['end'], $scope) + [
             'scope'        => $scope,
@@ -330,7 +327,47 @@ class ProjectionValidation
         ];
     }
 
+    /**
+     * Only the Monte Carlo ranges of the projected months (what the Projection chart's "Likely range" band shows), without
+     * the backtest. The same simulate() as build(), so the numbers are identical.
+     *
+     * @param list<array> $projected DemandProjection::build()'s months
+     *
+     * @return list<array|null> one per month: simulate()'s ranges, or null for a month with no projection
+     */
+    public static function ranges(array $scope, array $projected, ?array $real = null, ?array $shop = null): array
+    {
+        $shop ??= DemandProjection::shop($real);
+
+        return self::rangesFrom(self::daily($scope, $shop['real']), $projected);
+    }
+
+    private static function rangesFrom(array $daily, array $projected): array
+    {
+        $ranges = [];
+        foreach ($projected as $p) {
+            $ranges[] = $p['projection'] === null ? null : self::simulate($daily, $p['years'], $p['year'], $p['month']);
+        }
+
+        return $ranges;
+    }
+
     // ------------------------------------------------------------------ CSV
+
+    /**
+     * The validation CSV for All items followed by every supplier (what `php spark projection:validate` writes): one
+     * build() per scope, then csv().
+     */
+    public static function exportCsv(?array $real = null, ?array $shop = null): string
+    {
+        $shop ??= DemandProjection::shop($real);
+        $scopes = [['type' => 'all', 'id' => null, 'label' => 'All items']];
+        foreach (DemandProjection::supplierOptions() as $id => $label) {
+            $scopes[] = ['type' => (string) $id === DemandProjection::NONE ? 'none' : 'supplier', 'id' => (string) $id, 'label' => $label];
+        }
+
+        return self::csv(array_map(static fn (array $s) => self::build($s, [], $shop['real'], $shop), $scopes));
+    }
 
     /**
      * The validation table(s), then the month-by-month backtest. Text cells go through SupplierTrend::safe().

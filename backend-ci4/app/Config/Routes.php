@@ -61,7 +61,6 @@ $routes->group('admin', ['namespace' => 'App\Controllers\Admin', 'filter' => 'ro
     $routes->get('procurement-report', 'ReorderAlertController::report');
     $routes->get('procurement-report/pdf', 'ReorderAlertController::reportPdf');
     $routes->get('procurement-report/csv', 'ReorderAlertController::reportCsv');
-    $routes->post('procurement-report/validation/run', 'ReorderAlertController::runValidation'); // owner only (the group's roleauth:Admin)
     $routes->get('procurement-report/po/(:segment)', 'SupplierPoController::review/$1');   // Create PO for low items: review
     $routes->post('procurement-report/po/(:segment)', 'SupplierPoController::store/$1');   // ...and the one order
     $routes->post('reorder-alerts/order', 'ReorderAlertController::createOrder');
@@ -71,7 +70,6 @@ $routes->group('admin', ['namespace' => 'App\Controllers\Admin', 'filter' => 'ro
     $routes->get('trend-analysis', 'TrendAnalysisController::index');
     $routes->get('trend-analysis/pdf', 'TrendAnalysisController::pdf');
     $routes->get('trend-analysis/projection/csv', 'TrendAnalysisController::projectionCsv'); // Projection tab: order suggestions (B5)
-    $routes->get('trend-analysis/projection/validation/csv', 'TrendAnalysisController::validationCsv'); // Projection tab: backtest + Monte Carlo table
     $routes->get('trend-analysis/suppliers/pdf', 'SupplierTrendController::pdf');
     $routes->get('trend-analysis/suppliers/csv', 'SupplierTrendController::csv');
 

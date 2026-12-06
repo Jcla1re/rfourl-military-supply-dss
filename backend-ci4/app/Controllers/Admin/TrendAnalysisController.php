@@ -6,7 +6,6 @@ use App\Controllers\BaseController;
 use App\Libraries\DemandProjection;
 use App\Libraries\OrderSuggestion;
 use App\Libraries\DssRunner;
-use App\Libraries\DssValidation;
 use App\Libraries\ProjectionValidation;
 use App\Libraries\RealSales;
 use App\Libraries\ReportReconciliation;
@@ -281,10 +280,6 @@ class TrendAnalysisController extends BaseController
         if ($tab === 'daily') {
             $data['dssRunAt'] = (new DssRunner())->lastRunAt();
         }
-        if ($tab === 'abc') {
-            $saved = DssValidation::load();
-            $data['kmeansValidity'] = ['kmeans' => $saved['kmeans'] ?? null, 'runAt' => $saved['generated_at'] ?? null];
-        }
         if ($this->request->getGet('tab') === 'projection') { // Projection tab (B5)
             $data += $this->projectionData($data['products']);
         }
@@ -332,30 +327,6 @@ class TrendAnalysisController extends BaseController
             ->setBody(OrderSuggestion::csv($orders));
     }
 
-    /**
-     * Projection tab validation CSV: the backtest and Monte Carlo coverage table for the scope (All items also
-     * lists every supplier), then the months behind it.
-     * sales-demand-trends-validation-<all|supplier-id|item-id>-<YYYY-MM-DD>.csv
-     */
-    public function validationCsv()
-    {
-        $options = $this->projectionSupplierOptions();
-        $scope   = $this->projectionScope($this->pickerProducts(), $options);
-        $scopes  = [$scope];
-        if ($scope['type'] === 'all') {
-            foreach ($options as $id => $label) {
-                $scopes[] = ['type' => (string) $id === DemandProjection::NONE ? 'none' : 'supplier', 'id' => (string) $id, 'label' => $label];
-            }
-        }
-        $shop    = DemandProjection::shop();
-        $results = array_map(static fn (array $s) => ProjectionValidation::build($s, [], $shop['real'], $shop), $scopes);
-
-        return $this->response
-            ->setHeader('Content-Type', 'text/csv; charset=utf-8')
-            ->setHeader('Content-Disposition', 'attachment; filename="sales-demand-trends-validation-' . $this->scopeSlug($scope) . '-' . RealSales::today() . '.csv"')
-            ->setBody(ProjectionValidation::csv($results));
-    }
-
     /** The scope as a file-name part. */
     private function scopeSlug(array $scope): string
     {
@@ -382,8 +353,8 @@ class TrendAnalysisController extends BaseController
 
         return [
             'projection'    => $projection,
-            // Backtest + Monte Carlo: reads the projection's months, never changes them.
-            'validation'    => ProjectionValidation::build($scope, $projection['months']),
+            // The chart's "Likely range" band (Monte Carlo): reads the projection's months, never changes them.
+            'ranges'        => ProjectionValidation::ranges($scope, $projection['months']),
             'orders'        => OrderSuggestion::build($scope, $today),
             'projScope'     => $scope,
             'projSuppliers' => $options,
@@ -425,31 +396,7 @@ class TrendAnalysisController extends BaseController
      */
     private function projectionSupplierOptions(): array
     {
-        $rows = db_connect()->table('products p')
-            ->select('p.supplier_id, s.supplier_id AS found, s.company_name, s.is_sample, s.is_active')
-            ->join('suppliers s', 's.supplier_id = p.supplier_id', 'left')
-            ->where('p.is_active', 1)
-            ->groupBy('p.supplier_id, s.supplier_id, s.company_name, s.is_sample, s.is_active')
-            ->get()->getResultArray();
-
-        $options = [];
-        $none    = false;
-        foreach ($rows as $r) {
-            if ($r['found'] === null) {
-                $none = true;
-
-                continue;
-            }
-            $options[(string) $r['found']] = SupplierTrend::supplierLabel([
-                'name' => (string) ($r['company_name'] ?? $r['found']), 'sample' => (int) $r['is_sample'] === 1, 'archived' => (int) $r['is_active'] === 0,
-            ]);
-        }
-        natcasesort($options);
-        if ($none) {
-            $options[DemandProjection::NONE] = SupplierTrend::NONE_NAME;
-        }
-
-        return $options;
+        return DemandProjection::supplierOptions();
     }
 
     /** The items the pickers offer: active ones plus any with sales history, so older items stay searchable. */

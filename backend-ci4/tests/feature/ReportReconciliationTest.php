@@ -118,36 +118,13 @@ final class ReportReconciliationTest extends CIUnitTestCase
         $this->assertSame('From the DSS run on Nov 1, 2026. Items ranked by daily sales.', self::text($daily, '//*[@id="dssRunDate"]'));
     }
 
-    public function testTheAbcTabShowsTheClusterScoresFromTheLastValidation(): void
+    public function testTheAbcTabHasNoClusterScoreCard(): void
     {
-        $dir = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'dssk-' . bin2hex(random_bytes(4));
-        mkdir($dir);
-        \App\Libraries\DssValidation::useDirectory($dir);
+        $x = $this->xpath('admin/trend-analysis?tab=abc');
 
-        try {
-            $none = $this->xpath('admin/trend-analysis?tab=abc');
-            $this->assertStringContainsString('No cluster scores yet', self::text($none, '//*[@id="kmeansNone"]'));
-
-            $scores = [];
-            foreach ([[2, .944, .4, 1635, 1.0, 1.0], [3, .845, .469, 2231, 1.0, 1.0], [4, .841, .465, 2748, .986, .97], [5, .718, .536, 3114, .95, .86], [6, .667, .564, 3467, .846, .73]] as [$k, $s, $d, $c, $a, $m]) {
-                $scores[] = ['k' => $k, 'silhouette' => $s, 'davies_bouldin' => $d, 'calinski_harabasz' => $c, 'ari_mean' => $a, 'ari_min' => $m, 'sizes' => [800, 60, 30]];
-            }
-            \App\Libraries\DssValidation::save(['status' => 'ok', 'generated_at' => '2026-12-01 09:00:00', 'kmeans' => ['scores' => $scores, 'n_items' => 890, 'zero_demand_items' => 359, 'distinct_points' => 110, 'stability_seeds' => 10]]);
-            $x = $this->xpath('admin/trend-analysis?tab=abc');
-
-            $this->assertSame(5, $x->query('//table[@id="kmeansTable"]/tbody/tr')->length, 'K = 2 to 6.');
-            $this->assertStringContainsString('used by the DSS', self::text($x, '//table[@id="kmeansTable"]/tbody/tr[2]'));
-            $reason = self::text($x, '//*[@id="kmeansReason"]');
-            $this->assertStringContainsString('three ABC classes', $reason);
-            $this->assertStringContainsString('silhouette 0.845', $reason);
-            $this->assertStringContainsString('does not score best on every measure', $reason);
-        } finally {
-            foreach (glob($dir . DIRECTORY_SEPARATOR . '*') ?: [] as $f) {
-                @unlink($f);
-            }
-            @rmdir($dir);
-            \App\Libraries\DssValidation::useDirectory(null);
-        }
+        $this->assertNull($x->query('//*[@id="kmeansTable"]')->item(0));
+        $this->assertNull($x->query('//*[@id="kmeansNone"]')->item(0));
+        $this->assertStringNotContainsString('silhouette', strtolower((string) $x->document->textContent));
     }
 
     public function testTheProcurementReportTotalSaysOrdersPlacedAndDoesNotClaimAMatch(): void

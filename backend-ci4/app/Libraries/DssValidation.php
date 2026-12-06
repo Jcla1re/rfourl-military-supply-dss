@@ -5,7 +5,7 @@ namespace App\Libraries;
 use App\Models\SecurityLogModel;
 
 /**
- * Validation of the DSS outputs (Procurement Report > Validation). It MEASURES the DSS and never changes it: SS, ROP,
+ * Validation of the DSS outputs, for the paper (php spark dss:validate; not shown in the app). It MEASURES the DSS and never changes it: SS, ROP,
  * EOQ, Order Qty, the K-Means classes and every saved result are computed by DssFormulas and the K-Means service
  * exactly as `dss:run` does, and nothing is written to the database (SELECT queries only; the result is cached in
  * writable/dss-validation.json).
@@ -146,7 +146,6 @@ class DssValidation
         $result = [
             'status'       => 'ok',
             'generated_at' => $now,
-            'signature'    => self::signature(),
             'history_end'  => $real['end'],
             'years'        => $years,
             'assumptions'  => self::assumptions($years, $S, $H, $lookback, $minQty, $ownerQty, $runs, $repeats, $products),
@@ -560,11 +559,6 @@ class DssValidation
         return self::dir() . 'dss-validation.lock';
     }
 
-    public static function lastFile(): string
-    {
-        return self::dir() . 'dss-validation-last.json';
-    }
-
     public const LOCK_TTL = 3600;
 
     /** The shop's time (app timezone, Asia/Manila) as 'Y-m-d H:i:s': the run date shown on the page. */
@@ -615,26 +609,19 @@ class DssValidation
         @unlink(self::lockFile());
     }
 
-    /** @return array{ok: bool, error: string, finished_at: string}|null the last attempt */
-    public static function lastAttempt(): ?array
-    {
-        $d = is_file(self::lastFile()) ? json_decode((string) file_get_contents(self::lastFile()), true) : null;
-
-        return is_array($d) ? $d : null;
-    }
-
     /**
      * One full run with the lock held (the caller took it; it is released here), the result saved only on success so
      * a failed run keeps the old one. Logged to the security log.
      *
      * @param array|null $actor ['user_id', 'username', 'role'] for a manual run
      *
-     * @return array{ok: bool, error: string}
+     * @return array{ok: bool, error: string, csv: string|null} csv = the file written, null when the run failed
      */
     public static function run(?array $actor = null, ?callable $cluster = null, ?callable $validity = null, array $o = []): array
     {
         $ok    = false;
         $error = '';
+        $csv   = null;
         try {
             if (ENVIRONMENT !== 'testing') {
                 @set_time_limit(0);
@@ -642,7 +629,8 @@ class DssValidation
             $result = self::compute($cluster ?? [self::class, 'mlCluster'], $validity ?? [self::class, 'mlValidity'], $o);
             if (($result['status'] ?? '') === 'ok') {
                 self::save($result);
-                $ok = true;
+                $csv = self::exportCsv($result);
+                $ok  = true;
             } else {
                 $error = (string) ($result['message'] ?? 'Nothing to validate.');
             }
@@ -651,45 +639,29 @@ class DssValidation
         } finally {
             self::releaseLock();
         }
-        @file_put_contents(self::lastFile(), json_encode(['ok' => $ok, 'error' => $error, 'finished_at' => self::now()]));
         SecurityLogModel::log($ok ? 'dss_validation' : 'dss_validation_failed', $actor ?? ['user_id' => null, 'username' => 'system', 'role' => 'System'], $ok ? 'DSS validation run' : $error);
 
-        return ['ok' => $ok, 'error' => $error];
+        return ['ok' => $ok, 'error' => $error, 'csv' => $csv];
     }
 
-    /** Fingerprint of everything the validation reads, to tell when a cached result is out of date. */
-    public static function signature(): string
+    /** The folder the CSV exports go to: writable/exports/ (outside public/, git-ignored). */
+    public static function exportsDir(): string
     {
-        $db   = db_connect();
-        $one  = static fn (string $sql) => $db->query($sql)->getRowArray();
-        $parts = [
-            $one('SELECT COUNT(*) a, COALESCE(SUM(quantity_sold),0) b, COALESCE(MAX(sales_item_id),0) c, COALESCE(SUM(is_bulk),0) d FROM sales_item'),
-            $one('SELECT COUNT(*) a, COUNT(voided_at) b FROM sales_transaction'),
-            RealSales::settings(),
-            $db->table('dss_parameters')->get()->getRowArray(),
-            $one('SELECT COUNT(*) a, COALESCE(SUM(unit_cost),0) b, COALESCE(SUM(selling_price),0) c, COALESCE(SUM(supplier_min_qty),0) d, COALESCE(SUM(is_active),0) e FROM products'),
-            $one('SELECT COALESCE(SUM(lead_time_days),0) a, COUNT(*) b FROM suppliers'),
-            $one('SELECT COALESCE(MAX(computation_id),0) a FROM pdss_computation'),
-        ];
+        $dir = self::dir() . 'exports';
+        if (! is_dir($dir)) {
+            mkdir($dir, 0775, true);
+        }
 
-        return md5(json_encode($parts));
+        return $dir . DIRECTORY_SEPARATOR;
     }
 
-    /**
-     * What the page needs: the cached result (or null), whether it is out of date, whether a run is going.
-     *
-     * @return array{result: array|null, stale: bool, running: bool, last: array|null}
-     */
-    public static function status(): array
+    /** Writes csv() of a result to writable/exports/dss-validation-<run date>.csv and returns the path. */
+    public static function exportCsv(array $result): string
     {
-        $result = self::load();
+        $path = self::exportsDir() . 'dss-validation-' . substr((string) $result['generated_at'], 0, 10) . '.csv';
+        file_put_contents($path, self::csv($result));
 
-        return [
-            'result'  => $result,
-            'stale'   => $result !== null && ($result['signature'] ?? '') !== self::signature(),
-            'running' => self::isRunning(),
-            'last'    => self::lastAttempt(),
-        ];
+        return $path;
     }
 
     // ------------------------------------------------------------------ CSV

@@ -12,7 +12,8 @@ use Tests\Support\ReorderFixture;
 /**
  * DSS validation on the in-memory 'tests' database: the DSS inputs rebuilt as of the day before each holdout year
  * (checked against DssFormulas and by hand), official sales only, the bulk scenarios, the threshold, read-only, the
- * cache / stale warning, the Validation tab, the CSV and PDF, and owner only.
+ * cached result, the CSV written to writable/exports (by `php spark dss:validate`), the single-run lock and the
+ * validation screens being gone from the app.
  *
  * @internal
  */
@@ -108,21 +109,6 @@ final class DssValidationTest extends CIUnitTestCase
         }
 
         return null;
-    }
-
-    private function page(string $query = ''): \DOMXPath
-    {
-        $result = $this->asOwner()->get('admin/procurement-report?tab=validation' . $query);
-        $result->assertStatus(200);
-
-        return $this->html((string) $result->response()->getBody());
-    }
-
-    private static function text(\DOMXPath $x, string $query): string
-    {
-        $node = $x->query($query)->item(0);
-
-        return $node === null ? '' : trim(preg_replace('/\s+/', ' ', $node->textContent));
     }
 
     public function testTheHoldoutsAreTheLastThreeCompleteYears(): void
@@ -246,7 +232,6 @@ final class DssValidationTest extends CIUnitTestCase
         $this->realSales(null);
 
         $this->assertSame(['status' => 'no_history_end', 'message' => "Set 'Official history ends' in Settings to see the validation.", 'generated_at' => '2026-12-05 10:00:00'], $this->compute());
-        $this->assertSame("Set 'Official history ends' in Settings to see the validation.", self::text($this->page(), '//*[@id="dvEmpty"]'));
     }
 
     public function testAFailedRunKeepsTheOldResultAndSaysWhy(): void
@@ -255,6 +240,8 @@ final class DssValidationTest extends CIUnitTestCase
         $this->assertTrue(V::run(null, self::cluster(), null, ['runs' => 5, 'delayRepeats' => 2])['ok']);
         $old = V::load();
         $this->assertNotNull($old);
+        $csvFile = $this->dir . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . 'dss-validation-2026-12-05.csv';
+        $csvOld  = file_get_contents($csvFile);
 
         V::acquireLock();
         $bad = V::run(null, static fn (array $items): ?array => null, null, ['runs' => 5, 'delayRepeats' => 2]);
@@ -262,57 +249,32 @@ final class DssValidationTest extends CIUnitTestCase
         $this->assertFalse($bad['ok']);
         $this->assertStringContainsString('K-Means service could not classify', $bad['error']);
         $this->assertSame($old, V::load(), 'The earlier result is kept.');
+        $this->assertSame($csvOld, file_get_contents($csvFile), 'The earlier CSV is kept.');
         $this->assertFalse(V::isRunning(), 'The lock is released.');
-        $this->assertStringContainsString('The last validation run failed', self::text($this->page(), '//*[@id="dvError"]'));
         $this->assertSame(1, $this->db->table('security_log')->where('event', 'dss_validation_failed')->countAllResults());
     }
 
-    public function testTheResultIsCachedAndGoesStaleWhenSalesChange(): void
+    public function testTheResultIsCachedAndTheCsvIsWrittenOutsidePublic(): void
     {
         V::acquireLock();
-        $this->assertTrue(V::run(null, self::cluster(), null, ['runs' => 5, 'delayRepeats' => 2])['ok']);
+        $run = V::run(null, self::cluster(), null, ['runs' => 5, 'delayRepeats' => 2]);
+        $this->assertTrue($run['ok']);
 
-        $st = V::status();
-        $this->assertFalse($st['stale']);
-        $this->assertFalse($st['running']);
-        $this->assertFileExists($this->dir . DIRECTORY_SEPARATOR . 'dss-validation.json');
+        $cache = $this->dir . DIRECTORY_SEPARATOR . 'dss-validation.json';
+        $csv   = $this->dir . DIRECTORY_SEPARATOR . 'exports' . DIRECTORY_SEPARATOR . 'dss-validation-2026-12-05.csv';
+        $this->assertFileExists($cache);
         $this->assertSame([], glob($this->dir . DIRECTORY_SEPARATOR . '*.tmp') ?: [], 'The cache is written atomically.');
-
-        $this->db->table('dss_parameters')->update(['ordering_cost' => 400]);
-        $this->assertTrue(V::status()['stale'], 'A changed DSS parameter makes the result stale.');
-        $this->assertStringContainsString('have changed since this validation was run', self::text($this->page(), '//*[@id="dvStale"]'));
-    }
-
-    public function testThePageShowsEveryAssumptionBothScenariosAndTheRunDate(): void
-    {
-        V::save($this->compute());
-        $x = $this->page();
-
-        $this->assertStringContainsString('Validation run on Dec 5, 2026, 10:00 AM', self::text($x, '//*[@id="dvRunDate"]'));
-        $this->assertSame(V::LIVE_NOTE, self::text($x, '//*[@id="dvLive"]'));
-        $this->assertGreaterThanOrEqual(14, $x->query('//*[@id="dvAssumptions"]//li')->length);
-        $this->assertStringContainsString('Scenario: All sales', self::text($x, '//*[@id="dvScenario-all"]/h3'));
-        $this->assertStringContainsString('Scenario: Without bulk-flagged lines', self::text($x, '//*[@id="dvScenario-nobulk"]/h3'));
-        $this->assertStringContainsString('Neither scenario is marked as the main one', self::text($x, '//*[@id="dvScenario-all"]'));
-        $this->assertNotNull($x->query('//*[@id="dv-all-Combined"]//table')->item(0));
-        $this->assertNotNull($x->query('//*[@id="dv-nobulk-2023"]')->item(0));
-        $this->assertStringContainsString('Wilcoxon', self::text($x, '//*[@id="dv-all-Combined"]'));
-        $this->assertStringContainsString('Monte Carlo', self::text($x, '//*[@id="dv-all-Combined"]'));
-        $this->assertNotNull($x->query('//a[@id="exportCsv"]')->item(0));
-        $this->assertNotNull($x->query('//form[@id="dvRunForm"]//input[@type="hidden"]')->item(0), 'The Run validation button posts a CSRF token.');
-        $this->assertNull($x->query('//*[@id="dvStale"]')->item(0));
+        $this->assertFileExists($csv);
+        $this->assertSame($csv, $run['csv']);
+        $this->assertStringNotContainsString(realpath(FCPATH), realpath($csv), 'Not under public/.');
+        $this->assertSame(V::csv(V::load()), file_get_contents($csv), 'The file is exactly the export the old button gave.');
     }
 
     public function testTheCsvHoldsEveryTableAndAssumption(): void
     {
         $result = $this->compute();
-        V::save($result);
-
-        $response = $this->asOwner()->get('admin/procurement-report/csv?tab=validation');
-        $response->assertStatus(200);
-        $this->assertStringContainsString('dss-validation-2026-12-05.csv', $response->response()->getHeaderLine('Content-Disposition'));
-        $csv  = (string) $response->response()->getBody();
-        $rows = array_map(static fn ($l) => str_getcsv($l, ',', '"', ''), explode("\n", trim(substr($csv, 3))));
+        $csv    = V::csv($result);
+        $rows   = array_map(static fn ($l) => str_getcsv($l, ',', '"', ''), explode("\n", trim(substr($csv, 3))));
 
         $this->assertSame($csv, V::csv(json_decode(json_encode($result), true)), 'The cache round trip does not change the export.');
         $this->assertContains(V::CSV_SUMMARY_HEADER, $rows);
@@ -326,40 +288,23 @@ final class DssValidationTest extends CIUnitTestCase
         $this->assertStringContainsString("'=Patch", $csv, 'An item name that looks like a formula is escaped.');
     }
 
-    public function testThePdfIsProduced(): void
+    public function testTheOwnerHasNoValidationScreenRouteOrButton(): void
     {
-        V::save($this->compute());
-        $result = $this->asOwner()->get('admin/procurement-report/pdf?tab=validation');
-
-        $result->assertStatus(200);
-        $this->assertStringStartsWith('%PDF', $result->response()->getBody());
-    }
-
-    public function testWithoutAResultTheExportsAskForARun(): void
-    {
-        $this->asOwner()->get('admin/procurement-report/csv?tab=validation')->assertRedirectTo(site_url('admin/procurement-report?tab=validation'));
-        $this->asOwner()->get('admin/procurement-report/pdf?tab=validation')->assertRedirectTo(site_url('admin/procurement-report?tab=validation'));
-    }
-
-    public function testOnlyTheOwnerSeesRunsOrExportsIt(): void
-    {
-        V::save($this->compute());
-
-        $this->asStaff()->get('admin/procurement-report?tab=validation')->assertRedirectTo(site_url('login'));
-        $this->asStaff()->get('admin/procurement-report/csv?tab=validation')->assertRedirectTo(site_url('login'));
-        $this->asStaff()->post('admin/procurement-report/validation/run')->assertRedirectTo(site_url('login'));
-        $this->assertFileDoesNotExist($this->dir . DIRECTORY_SEPARATOR . 'dss-validation.lock', 'A refused request starts nothing.');
-    }
-
-    public function testRunningWhileAnotherRunIsGoingStartsNothingNew(): void
-    {
-        $this->assertTrue(V::acquireLock());
-        $result = $this->asOwner()->post('admin/procurement-report/validation/run');
-
-        $result->assertRedirectTo(site_url('admin/procurement-report?tab=validation'));
-        $this->assertTrue(V::isRunning(), 'The lock of the run that was already going is still there.');
-        $this->assertNotNull(self::text($this->page(), '//*[@id="dvRunning"]'));
-        $this->assertNotNull($this->page()->query('//button[@id="dvRun"][@disabled]')->item(0));
+        $this->assertSame([], array_filter(
+            ['admin/procurement-report/validation/run'],
+            static fn ($r) => service('routes')->getRoutes('post') !== [] && isset(service('routes')->getRoutes('post')[$r])
+        ));
+        $tabs = $this->asOwner()->get('admin/procurement-report?tab=validation');
+        $html = (string) $tabs->response()->getBody();
+        if ($tabs->response()->getStatusCode() === 200) {
+            $this->assertStringNotContainsString('dvRunForm', $html);
+            $this->assertStringNotContainsString('Run validation', $html);
+            $this->assertStringNotContainsString('>Validation<', $html);
+        }
+        foreach (['csv', 'pdf'] as $kind) {
+            $r = $this->asOwner()->get('admin/procurement-report/' . $kind . '?tab=validation');
+            $this->assertStringNotContainsString('dss-validation', $r->response()->getHeaderLine('Content-Disposition'), 'No validation ' . $kind . ' from the app.');
+        }
     }
 
     public function testValidatingNeverChangesWhatTheDssSaved(): void
@@ -373,5 +318,16 @@ final class DssValidationTest extends CIUnitTestCase
 
         $after = $snap();
         $this->assertSame($before, $after);
+    }
+
+    public function testOnlyOneRunAtATime(): void
+    {
+        $this->assertTrue(V::acquireLock());
+        $this->assertTrue(V::isRunning());
+        $this->assertFalse(V::acquireLock(), 'A second run is refused while the first holds the lock.');
+        V::releaseLock();
+        $this->assertFalse(V::isRunning());
+        $this->assertTrue(V::acquireLock());
+        V::releaseLock();
     }
 }

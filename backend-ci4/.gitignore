@@ -136,4 +136,4 @@ _modules/*
 /writable/dss-validation.json
 /writable/dss-validation.json.tmp
 /writable/dss-validation.lock
-/writable/dss-validation-last.json
+/writable/exports/
