@@ -120,6 +120,10 @@ $itemPicker = static function () use ($products, $itemLabel, $selectedItemLabel)
 
     .page-wrap.ta-page {
         font-family: 'Poppins', sans-serif;
+        /* The page's width comes from the window, never from its content. Without this, a full-width chart
+           (Chart.js sets its canvas to a fixed px width) or the wide Suppliers table held the main panel wide
+           after the sidebar was collapsed and expanded again: the right side was cut off. */
+        contain: inline-size;
     }
 
     /* One-line page description above the tabs (in the page body, so the green header keeps its height). */

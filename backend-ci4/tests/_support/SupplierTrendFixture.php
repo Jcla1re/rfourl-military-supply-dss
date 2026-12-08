@@ -50,11 +50,16 @@ trait SupplierTrendFixture
         $this->db->connID->createFunction('MONTH', static fn ($date) => $date === null ? null : (int) substr((string) $date, 5, 2));
     }
 
-    /** The sample purchase tables, made by the REAL migration (CreateSamplePurchases). Dropped by tearDownSupplierTrend(). */
+    /**
+     * The sample tables, made by the REAL migrations (CreateSamplePurchases, then CreateSampleSales: the sample sales
+     * and sample_purchase_receipts.sample_to). Dropped by tearDownSupplierTrend().
+     */
     protected function stSampleTables(): void
     {
         require_once APPPATH . 'Database/Migrations/2026-12-06-100000_CreateSamplePurchases.php';
+        require_once APPPATH . 'Database/Migrations/2026-12-08-100000_CreateSampleSales.php';
         (new \App\Database\Migrations\CreateSamplePurchases())->up();
+        (new \App\Database\Migrations\CreateSampleSales())->up();
     }
 
     protected function stSetting(string $key, ?string $value): void
@@ -66,7 +71,7 @@ trait SupplierTrendFixture
     protected function tearDownSupplierTrend(): void
     {
         $forge = \Config\Database::forge();
-        foreach (['sales_transaction', 'sales_item', 'inventory_log', 'app_settings', 'sample_purchase_lines', 'sample_purchase_receipts'] as $t) {
+        foreach (['sales_transaction', 'sales_item', 'inventory_log', 'app_settings', 'sample_purchase_lines', 'sample_purchase_receipts', 'sample_sale_lines', 'sample_sales'] as $t) {
             $forge->dropTable($t, true);
         }
         $this->tearDownReorderFixture();

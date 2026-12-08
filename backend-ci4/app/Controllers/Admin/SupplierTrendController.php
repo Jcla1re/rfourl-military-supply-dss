@@ -21,11 +21,16 @@ class SupplierTrendController extends BaseController
         $labels = array_column($d['periods'], 'short');
         $charts = [];
         if ($d['single'] === null) {
-            $charts['sales'] = PdfCharts::dataUri(SupplierTrendPdfCharts::stackedColumns($labels, $d['sales_series'], ['soFar' => $d['so_far_index']]));
+            // Real sales solid, the SAMPLE sales hatched on top (same supplier colour); the gap (no data) shaded.
+            $hatchedSales    = array_map(static fn ($s) => ['hatch' => true] + $s, $d['sales_ss_series']);
+            $charts['sales'] = PdfCharts::dataUri(SupplierTrendPdfCharts::stackedColumns($labels, array_merge($d['sales_series'], $hatchedSales), [
+                'soFar' => $d['so_far_index'], 'shadeRuns' => $d['sales_shade_runs'], 'shadeText' => $d['sales_shade_label'], // short; the full sentence is under the chart
+                'legendExtra' => $d['sample']['on'] && $d['sales_ss_series'] !== [] ? [['name' => $d['sample']['sales_legend'], 'color' => '#5C6152', 'hatch' => true]] : [],
+            ]));
             // Real purchases solid, the SAMPLE purchase history hatched on top (same supplier colour), one legend entry for it.
             $sample          = array_map(static fn ($s) => ['hatch' => true] + $s, $d['buy_sp_series']);
             $charts['buy']   = PdfCharts::dataUri(SupplierTrendPdfCharts::stackedColumns($labels, array_merge($d['buy_series'], $sample), [
-                'soFar' => $d['so_far_index'], 'shadeFrom' => $d['shade_from'], 'shadeUntil' => $d['shade_until'], 'shadeText' => $d['shade_text'],
+                'soFar' => $d['so_far_index'], 'shadeRuns' => $d['shade_runs'], 'shadeText' => $d['shade_label'],
                 // The sample's legend entry only when the window has sample purchases (legends only with data).
                 'legendExtra' => $d['sample']['on'] && $d['buy_sp_series'] !== [] ? [['name' => $d['sample']['legend'], 'color' => '#5C6152', 'hatch' => true]] : [],
             ]));
@@ -33,6 +38,7 @@ class SupplierTrendController extends BaseController
             $s               = $d['single'];
             $charts['single'] = PdfCharts::dataUri(SupplierTrendPdfCharts::pairedColumns($labels, $s['sales'], $s['purchases'], SupplierTrend::SALES_COLOR, SupplierTrend::PURCHASES_COLOR, SupplierTrend::PLACEHOLDER_COLOR, [
                 'soFar' => $d['so_far_index'], 'purchasesSp' => $d['sample']['on'] && $s['orders_sp'] > 0 ? $s['purchases_sp'] : null, 'sampleLabel' => $d['sample']['legend'],
+                'salesSp' => $d['sample']['on'] && $s['units_ss'] > 0 ? $s['sales_ss'] : null, 'salesSampleLabel' => $d['sample']['sales_legend'],
                 'sampleOn' => $d['sample']['on'], 'emptyText' => 'No sales or purchases in this window',
             ]));
         }

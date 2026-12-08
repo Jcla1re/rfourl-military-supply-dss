@@ -184,7 +184,38 @@ final class SupplierTrendTest extends CIUnitTestCase
 
         $csv = array_map('str_getcsv', array_filter(explode("\n", trim(substr(SupplierTrend::csv($d), 3)))));
         $nov = array_values(array_filter($csv, static fn ($l) => $l[0] === '2026-11-01' && $l[2] === 'Unknown supplier (SUP-GONE)'));
-        $this->assertSame([['2026-11-01', '2026-11-30', 'Unknown supplier (SUP-GONE)', 'no', 'no', '0', '0.00', '3', '30.00', '1', '', '', '']], $nov, 'No sample loaded: the sample_* columns are empty.');
+        $this->assertSame([['2026-11-01', '2026-11-30', 'Unknown supplier (SUP-GONE)', 'no', 'no', '0', '0.00', '3', '30.00', '1', '', '', '', '', '']], $nov, 'No sample loaded: the sample_* columns are empty.');
+    }
+
+    public function testTheRealDataWindowIsTheRealSalesRule(): void
+    {
+        $none = ['end' => null, 'start' => null];
+        $gap  = ['end' => '2026-07-29', 'start' => null];
+        $both = ['end' => '2026-07-29', 'start' => '2026-12-10'];
+        $this->assertTrue(SupplierTrend::isRealDate('2026-11-08', $none), 'No history end: every date counts.');
+        $this->assertTrue(SupplierTrend::isRealDate('2026-07-29', $gap));
+        $this->assertFalse(SupplierTrend::isRealDate('2026-07-30', $gap), 'After the history end: test data.');
+        $this->assertFalse(SupplierTrend::isRealDate('2026-12-09', $both));
+        $this->assertTrue(SupplierTrend::isRealDate('2026-12-10', $both), 'From Real use starts on.');
+
+        $this->assertSame([['2026-01-01', '2026-12-31']], SupplierTrend::realRanges('2026-01-01', '2026-12-31', $none));
+        $this->assertSame([['2026-01-01', '2026-07-29']], SupplierTrend::realRanges('2026-01-01', '2026-12-31', $gap));
+        $this->assertSame([['2026-01-01', '2026-07-29'], ['2026-12-10', '2026-12-31']], SupplierTrend::realRanges('2026-01-01', '2026-12-31', $both));
+        $this->assertSame([], SupplierTrend::realRanges('2026-08-01', '2026-11-30', $gap), 'A window wholly in the gap: no official dates.');
+        $this->assertSame([['2026-12-10', '2026-12-20']], SupplierTrend::realRanges('2026-12-01', '2026-12-20', $both));
+    }
+
+    public function testTestSalesAndOrdersAfterTheHistoryEndAreLeftOut(): void
+    {
+        $this->stOrder('SO-9', 'SUP-001', 'Delivered', '2026-11-08', '2026-11-12 09:00:00', '2026-11-12', [['B-1', 3, 3, 10]]);
+        $before = $this->build();
+        $this->assertGreaterThan(0, $before['total']['cents_in'], 'No setting: the order counts.');
+        $this->stSetting('sales_history_end', '2026-07-29');
+        $d = $this->build();
+        $this->assertSame(0, $d['total']['cents_in'], 'After the history end: a test order, not shown.');
+        $this->assertSame([], SupplierTrend::saleLines('2026-07-30', '2026-12-02'), 'Test sales: not shown.');
+        $this->assertNull($d['orders_start']);
+        $this->assertTrue($d['journal_match']);
     }
 
     public function testSafeDefusesFormulasAfterLeadingWhitespaceToo(): void
@@ -260,7 +291,10 @@ final class SupplierTrendTest extends CIUnitTestCase
         $this->assertSame('2026', SupplierTrend::yearsLabel('2026-01-01', '2026-12-02'));
         $this->assertCount(2, $y['periods']);
         $this->assertSame(['2026-01-01', '2026-12-02', '2025-01-01', '2025-12-02'], [$y['compare']['cur_from'], $y['compare']['cur_to'], $y['compare']['from'], $y['compare']['to']]);
-        $this->assertSame('2026 vs 2025 (same days)', $y['vs_header']);
+        $this->assertSame('vs 2025', $y['vs_header']);
+        $this->assertSame('Jan 1 – Dec 2, 2025 (same days)', $y['vs_sub']);
+        $this->assertSame('vs prev. period', $w['vs_header'], 'Weekly: the 12 weeks before.');
+        $this->assertSame('Jun 22 – Sep 9, 2026 (same days)', $w['vs_sub']);
         $this->assertFalse($y['window']['can_prev']);
         $this->assertFalse($y['window']['can_next']);
     }

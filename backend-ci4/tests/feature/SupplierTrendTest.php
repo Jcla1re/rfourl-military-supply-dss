@@ -55,6 +55,22 @@ final class SupplierTrendTest extends CIUnitTestCase
         return (string) $result->response()->getBody();
     }
 
+    /**
+     * The Trends page's width comes from the window, never from its content (contain: inline-size). Without it a
+     * full-width chart, or the wide Suppliers table, held the main panel wide after the sidebar was collapsed and
+     * expanded again (Export CSV, the Top supplier card and the last month cut off). On every tab.
+     */
+    public function testTheTrendsPageWidthNeverComesFromItsContent(): void
+    {
+        foreach (['overview', 'products', 'abc', 'projection', 'daily', 'suppliers'] as $tab) {
+            $result = $this->asOwner()->get('admin/trend-analysis?tab=' . $tab);
+            $result->assertStatus(200);
+            $html = (string) $result->response()->getBody();
+            $this->assertMatchesRegularExpression('/\.page-wrap\.ta-page\s*\{[^}]*contain:\s*inline-size;[^}]*\}/', $html, $tab);
+            $this->assertStringContainsString('<div class="page-wrap ta-page">', $html, $tab . ': the wrapper the rule is for');
+        }
+    }
+
     private function xpath(string $html): DOMXPath
     {
         $doc = new DOMDocument();
@@ -178,15 +194,15 @@ final class SupplierTrendTest extends CIUnitTestCase
 
         $this->assertStringStartsWith("\xEF\xBB\xBF", $body);
         $lines = array_map('str_getcsv', array_filter(explode("\n", trim(substr($body, 3)))));
-        $this->assertSame(['period_start', 'period_end', 'supplier', 'sample', 'archived', 'units_sold', 'sales', 'units_received', 'purchases_received', 'orders_received', 'sample_units_received', 'sample_purchases_received', 'sample_receipts_received'], $lines[0]);
+        $this->assertSame(['period_start', 'period_end', 'supplier', 'sample', 'archived', 'units_sold', 'sales', 'units_received', 'purchases_received', 'orders_received', 'sample_units_received', 'sample_purchases_received', 'sample_receipts_received', 'sample_units_sold', 'sample_sales'], $lines[0]);
         $this->assertStringContainsString("'=HYPERLINK", $body);
         $this->assertStringNotContainsString(',=HYPERLINK', $body);
         $this->assertStringNotContainsString('₱', $body);
 
         $nov = array_values(array_filter($lines, static fn ($l) => $l[0] === '2026-11-01' && $l[2] === 'Tactical Gear Inc'))[0];
-        $this->assertSame(['2026-11-01', '2026-11-30', 'Tactical Gear Inc', 'no', 'no', '2', '962.96', '10', '2310.00', '1', '', '', ''], $nov, 'No sample loaded: the sample_* columns are empty.');
+        $this->assertSame(['2026-11-01', '2026-11-30', 'Tactical Gear Inc', 'no', 'no', '2', '962.96', '10', '2310.00', '1', '', '', '', '', ''], $nov, 'No sample loaded: the sample_* columns are empty.');
         $jun = array_values(array_filter($lines, static fn ($l) => $l[0] === '2026-06-01' && $l[2] === 'Tactical Gear Inc'))[0];
-        $this->assertSame(['', '', '', '', '', ''], array_slice($jun, 7), 'Before orders start: no purchase figure, not 0.');
+        $this->assertSame(['', '', '', '', '', '', '', ''], array_slice($jun, 7), 'Before orders start: no purchase figure, not 0 (and no sample loaded).');
         $this->assertCount(1 + 12 * 3, $lines, '12 months x (2 suppliers + No main supplier).');
     }
 

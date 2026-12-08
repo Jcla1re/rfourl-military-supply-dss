@@ -20,7 +20,8 @@ class SupplierTrendPdfCharts
      * @param list<string>                                                         $labels
      * @param list<array{name: string, color: string, values: list<float|null>, hatch?: bool}> $series stacked bottom to top;
      *        hatch = a SAMPLE series (lighter, hatched, same colour; left out of the legend: see $o['legendExtra'])
-     * @param array{width?: int, height?: int, shadeFrom?: int, shadeUntil?: int, shadeText?: string, soFar?: int, legendExtra?: list<array>}  $o
+     * @param array{width?: int, height?: int, shadeFrom?: int, shadeUntil?: int, shadeRuns?: list<array{0: int, 1: int}>, shadeText?: string, soFar?: int, legendExtra?: list<array>}  $o
+     *        shadeRuns (each [from, until]) replaces shadeFrom / shadeUntil when given
      */
     public static function stackedColumns(array $labels, array $series, array $o = []): string
     {
@@ -58,14 +59,16 @@ class SupplierTrendPdfCharts
      * @param list<string>     $labels
      * @param list<float>      $sales
      * @param list<float|null> $purchases null = no orders recorded yet in that period
-     * @param array{purchasesSp?: list<float|null>|null, sampleLabel?: string, sampleOn?: bool, emptyText?: string} $o purchasesSp = SAMPLE
-     *        purchases, drawn hatched on top of the real ones (their legend entry only when there is one); sampleOn = a sample is
-     *        shown ("Purchases received (real)"); emptyText = written in the middle when there are no sales and no purchases
+     * @param array{purchasesSp?: list<float|null>|null, salesSp?: list<float|null>|null, sampleLabel?: string, salesSampleLabel?: string, sampleOn?: bool, emptyText?: string} $o
+     *        purchasesSp / salesSp = SAMPLE purchases / sales, drawn hatched on top of the real ones (their legend entry only
+     *        when there is one); sampleOn = a sample is shown ("(real)" in the legend); emptyText = written in the middle
+     *        when there are no sales and no purchases. A null sale = no data in that period (the gap): no bar.
      */
     public static function pairedColumns(array $labels, array $sales, array $purchases, string $salesColor, string $buyColor, string $placeholder, array $o = []): string
     {
         $sp           = $o['purchasesSp'] ?? null;
-        $max          = max([0.0, ...array_map('floatval', $sales), ...array_map(static fn ($v, $i) => (float) ($v ?? 0) + (float) ($sp[$i] ?? 0), $purchases, array_keys($purchases))]);
+        $ss           = $o['salesSp'] ?? null;
+        $max          = max([0.0, ...array_map(static fn ($v, $i) => (float) ($v ?? 0) + (float) ($ss[$i] ?? 0), $sales, array_keys($sales)), ...array_map(static fn ($v, $i) => (float) ($v ?? 0) + (float) ($sp[$i] ?? 0), $purchases, array_keys($purchases))]);
         $o['shadeUntil'] = -1;
         $isEmpty      = $max <= 0 && ! in_array(true, array_map(static fn ($v) => $v !== null && (float) $v > 0, $purchases), true);
         $o['emptyText'] = $isEmpty ? ($o['emptyText'] ?? '') : '';
@@ -76,6 +79,10 @@ class SupplierTrendPdfCharts
             $sv = (float) ($sales[$i] ?? 0);
             if ($sv > 0) {
                 $svg .= self::rect($x - $half, $plot['y']($sv), $half - 1, $plot['y'](0) - $plot['y']($sv), $salesColor);
+            }
+            $ssv = (float) ($ss[$i] ?? 0);
+            if ($ssv > 0) {
+                $svg .= self::bar($x - $half, $plot['y']($sv + $ssv), $half - 1, $plot['y']($sv) - $plot['y']($sv + $ssv), $salesColor, true);
             }
             if ($purchases[$i] === null) {
                 $svg .= self::rect($x + 1, $plot['y'](0) - 3, $half - 1, 3, $placeholder);
@@ -90,7 +97,11 @@ class SupplierTrendPdfCharts
                 }
             }
         }
-        $legend = [['name' => 'Sales', 'color' => $salesColor], ['name' => ($o['sampleOn'] ?? $sp !== null) ? 'Purchases received (real)' : 'Purchases received', 'color' => $buyColor]];
+        $on     = $o['sampleOn'] ?? $sp !== null;
+        $legend = [['name' => $on ? 'Sales (real)' : 'Sales', 'color' => $salesColor], ['name' => $on ? 'Purchases received (real)' : 'Purchases received', 'color' => $buyColor]];
+        if ($ss !== null && array_sum(array_map('floatval', $ss)) > 0) {
+            $legend[] = ['name' => $o['salesSampleLabel'] ?? 'Sample sales', 'color' => $salesColor, 'hatch' => true];
+        }
         if ($sp !== null && array_sum(array_map('floatval', $sp)) > 0) {
             $legend[] = ['name' => $o['sampleLabel'] ?? 'Sample', 'color' => $buyColor, 'hatch' => true];
         }
@@ -127,13 +138,21 @@ class SupplierTrendPdfCharts
         $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="' . $w . '" height="' . $h . '" viewBox="0 0 ' . $w . ' ' . $h . '">'
             . self::rect(0, 0, $w, $h, '#FFFFFF');
 
-        $shadeUntil = $o['shadeUntil'] ?? -1;
-        $shadeFrom  = max(0, $o['shadeFrom'] ?? 0);
-        if ($shadeUntil >= 0) {
+        $runs = $o['shadeRuns'] ?? (($o['shadeUntil'] ?? -1) >= 0 ? [[max(0, $o['shadeFrom'] ?? 0), $o['shadeUntil']]] : []);
+        $muted = [];
+        foreach ($runs as [$shadeFrom, $shadeUntil]) {
             $start = $left + $slot * $shadeFrom;
             $edge  = $shadeUntil >= $n - 1 ? $left + $plotW : $left + $slot * ($shadeUntil + 1);
             $svg .= self::rect($start, $top, $edge - $start, $plotH, self::SHADE);
-            $svg .= self::text(($start + $edge) / 2, $top + $plotH / 2, $o['shadeText'] ?? '', 9, self::MUTED, 'middle');
+            // The short label only when it fits the shaded width (DejaVu Sans: about 0.6 em a character); the full
+            // sentence is in the note under the chart.
+            $label = $o['shadeText'] ?? '';
+            if ($label !== '' && mb_strlen($label) * 9 * 0.6 <= $edge - $start - 4) {
+                $svg .= self::text(($start + $edge) / 2, $top + $plotH / 2, $label, 9, self::MUTED, 'middle');
+            }
+            for ($i = $shadeFrom; $i <= $shadeUntil; $i++) {
+                $muted[$i] = true;
+            }
         }
         foreach ($ticks as $t) {
             $y    = $plot['y']((float) $t);
@@ -141,7 +160,7 @@ class SupplierTrendPdfCharts
             $svg .= self::text($left - 6, $y + 3, self::short($t), 8, self::TEXT, 'end');
         }
         foreach ($labels as $i => $label) {
-            $svg .= self::text($plot['x']($i), $top + $plotH + 13, $label, 7.5, $shadeUntil >= $i && $i >= $shadeFrom ? self::MUTED : self::TEXT, 'middle');
+            $svg .= self::text($plot['x']($i), $top + $plotH + 13, $label, 7.5, isset($muted[$i]) ? self::MUTED : self::TEXT, 'middle');
         }
         if (($o['emptyText'] ?? '') !== '') {
             $svg .= self::text($left + $plotW / 2, $top + $plotH * 0.45, $o['emptyText'], 10, self::TEXT, 'middle');
