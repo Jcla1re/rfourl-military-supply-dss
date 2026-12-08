@@ -178,15 +178,15 @@ final class SupplierTrendTest extends CIUnitTestCase
 
         $this->assertStringStartsWith("\xEF\xBB\xBF", $body);
         $lines = array_map('str_getcsv', array_filter(explode("\n", trim(substr($body, 3)))));
-        $this->assertSame(['period_start', 'period_end', 'supplier', 'sample', 'archived', 'units_sold', 'sales', 'units_received', 'purchases_received', 'orders_received', 'sample_units_received', 'sample_purchases_received', 'sample_receipts_received'], $lines[0]);
+        $this->assertSame(['period_start', 'period_end', 'supplier', 'sample', 'archived', 'units_sold', 'sales', 'units_received', 'purchases_received', 'orders_received', 'sample_units_received', 'sample_purchases_received', 'sample_receipts_received', 'sample_units_sold', 'sample_sales'], $lines[0]);
         $this->assertStringContainsString("'=HYPERLINK", $body);
         $this->assertStringNotContainsString(',=HYPERLINK', $body);
         $this->assertStringNotContainsString('₱', $body);
 
         $nov = array_values(array_filter($lines, static fn ($l) => $l[0] === '2026-11-01' && $l[2] === 'Tactical Gear Inc'))[0];
-        $this->assertSame(['2026-11-01', '2026-11-30', 'Tactical Gear Inc', 'no', 'no', '2', '962.96', '10', '2310.00', '1', '', '', ''], $nov, 'No sample loaded: the sample_* columns are empty.');
+        $this->assertSame(['2026-11-01', '2026-11-30', 'Tactical Gear Inc', 'no', 'no', '2', '962.96', '10', '2310.00', '1', '', '', '', '', ''], $nov, 'No sample loaded: the sample_* columns are empty.');
         $jun = array_values(array_filter($lines, static fn ($l) => $l[0] === '2026-06-01' && $l[2] === 'Tactical Gear Inc'))[0];
-        $this->assertSame(['', '', '', '', '', ''], array_slice($jun, 7), 'Before orders start: no purchase figure, not 0.');
+        $this->assertSame(['', '', '', '', '', '', '', ''], array_slice($jun, 7), 'Before orders start: no purchase figure, not 0 (and no sample loaded).');
         $this->assertCount(1 + 12 * 3, $lines, '12 months x (2 suppliers + No main supplier).');
     }
 

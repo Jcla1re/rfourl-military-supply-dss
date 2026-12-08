@@ -36,19 +36,26 @@ $changeChip = static function (array $c): string {
         default => '<span>&mdash;</span>',
     };
 };
-$cmpText = 'vs ' . $cmp['label'] . ($cmp['same_days'] ? ' (same days)' : '');
+// Real sales only, over the days with real data in both periods ("vs Jan 1 – Jul 29, 2025 (real data only)").
+$cmpText = $cmp['text'] . ($st['sample']['on'] && ! $cmp['real_only'] ? ' (real only)' : '');
 $latest  = ['group' => $g, 'end' => '', 'supplier' => $p['supplier']];
 $sp      = $st['sample'];   // the SAMPLE purchase history (prepared by the researchers): always shown apart from real purchases
 $spOn    = $sp['on'];
 $spLegend = static fn (): string => '<span class="ts-sp-legend"><i class="ts-sw ts-hatch" style="--c: #5C6152"></i>' . esc($sp['legend']) . ' <span class="ts-badge">Sample</span></span>';
 // The stock check: always over the whole sample period, never the window (null when no sample is shown).
 $spStock = static fn (): string => $sp['stock_text'] !== null ? '<p class="ts-note" id="tsSampleStock">' . esc($sp['stock_text']) . '</p>' : '';
-// Single view: does this supplier have sample purchases in the window? Empty window: no sales, no purchases at all.
+// The sample sales' legend entry (hatched, on the sales chart).
+$ssLegend = static fn (): string => '<span class="ts-sp-legend"><i class="ts-sw ts-hatch" style="--c: #5C6152"></i>' . esc($sp['sales_legend']) . ' <span class="ts-badge">Sample</span></span>';
+// Single view: does this supplier have sample purchases / sample sales in the window? Empty window: nothing at all.
 $singleSp    = $single !== null && $spOn && $single['orders_sp'] > 0;
-$singleEmpty = $single !== null && $single['units'] === 0 && $single['cents'] === 0 && $single['orders'] === 0 && $single['orders_sp'] === 0;
-$reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($st['journal_match']
-    ? 'Real purchases match the Purchases Journal: ' . esc(SupplierTrend::peso($st['journal_cents'])) . ($spOn ? ' (sample excluded).' : '.')
-    : '<strong>Real purchases here (' . esc(SupplierTrend::peso($st['total']['cents_in'])) . ') do not match the Purchases Journal (' . esc(SupplierTrend::peso($st['journal_cents'])) . ').</strong>') . '</p>';
+$singleSs    = $single !== null && $spOn && $single['units_ss'] > 0;
+$singleEmpty = $single !== null && $single['units'] === 0 && $single['cents'] === 0 && $single['orders'] === 0 && $single['orders_sp'] === 0 && $single['units_ss'] === 0;
+// Real purchases against the Purchases Journal, over the official dates only (the Journal still lists the test orders).
+$reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($st['journal_match'] ? esc($st['journal_text']) : '<strong>' . esc($st['journal_text']) . '</strong>') . '</p>';
+// "Light bars = ...": the gap (no data) or, without a sample, the periods before the first real order.
+$lightText = static fn (): string => $spOn || $st['shade_text'] !== $st['no_orders']
+    ? esc(lcfirst($st['shade_text']))
+    : 'no orders recorded yet in that period (' . ($st['orders_start'] !== null ? 'orders start ' . esc((new DateTimeImmutable($st['orders_start']))->format('M j, Y')) : 'no orders recorded yet') . ')';
 ?>
 <style>
     .ts-actions { margin-left: auto; display: flex; gap: 8px; align-self: center; padding-bottom: 6px; }
@@ -100,6 +107,9 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
     .ts-sp-note { font-size: 12px; color: #5C3D0B; background: #FDF6E3; border: 1px solid #EED89A; border-radius: 8px; padding: 6px 10px; margin: 8px 0 0; }
     .ts-stale { font-size: 12px; color: #7A5A0B; background: #FBEFC9; border: 1px solid #EED89A; border-radius: 8px; padding: 6px 10px; margin: 0 0 8px; }
     .ts-table td.sp, .ts-table th.sp { background: #FDFBF4; }
+    .ts-table tr.ts-group th { text-align: center; font-size: 11px; padding: 6px 10px; border-bottom: 1px solid #E2E0D8; }
+    .ts-table tr.ts-group th.ts-group-real { background: #E4EFDF; color: #2F5A27; }
+    .ts-table tr.ts-group th.ts-group-sp { background: #FBEFC9; color: #7A5A0B; }
 </style>
 
 <div class="ts-controls">
@@ -140,8 +150,9 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
     <div class="ts-cards">
         <div class="ts-card" id="tsCardSales">
             <div class="label"><?= $g === 'y' ? 'Sales, all years' : 'Sales in this window' ?></div>
-            <div class="value"><?= $peso($total['cents']) ?></div>
-            <div class="sub"><?= $g === 'y' ? esc($cmp['cur_label']) . ': ' : '' ?><?= $changeChip($total['change']) ?> <?= esc($cmpText) ?></div>
+            <div class="value"><?= $peso($total['cents']) ?><?= $spOn ? ' <small>real</small>' : '' ?></div>
+            <?php if ($spOn && $total['units_ss'] > 0): ?><div class="ts-sp" id="tsCardSampleSold">&middot; <?= $peso($total['cents_ss']) ?> sample <span class="ts-badge">Sample</span></div><?php endif; ?>
+            <div class="sub" id="tsCardSalesChange"><?= $cmp['cur_label'] !== '' ? esc($cmp['cur_label']) . ': ' : '' ?><?= $changeChip($total['change']) ?> <?= esc($cmpText) ?></div>
         </div>
         <div class="ts-card" id="tsCardPurchases">
             <div class="label">Purchases received</div>
@@ -157,8 +168,8 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
         <div class="ts-card" id="tsCardTop">
             <div class="label">Top supplier</div>
             <?php if ($st['top'] !== null): ?>
-                <div class="value text"><?= esc($st['top']['name']) ?><?= $badges($st['top']) ?></div>
-                <div class="sub"><?= (int) round($st['top']['share']) ?>% of sales</div>
+                <div class="value text" id="tsTopName"><?= esc($st['top']['name']) ?><?= $st['top']['from_sample'] ? ' (Sample)' : '' ?><?= $badges($st['top']) ?></div>
+                <div class="sub"><?= (int) round((float) $st['top']['share']) ?>% of <?= $st['top']['from_sample'] ? 'sample sales (no real sales in this window)' : 'sales' ?></div>
             <?php else: ?>
                 <div class="value text">&mdash;</div>
                 <div class="sub">No sales in this window</div>
@@ -175,13 +186,16 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
 
     <div class="ts-chart">
         <h6>Sales by supplier <span>&middot; <?= esc($w['label']) ?></span></h6>
-        <p class="ts-cap"><?= esc(SupplierTrend::SALES_CAPTION) ?></p>
+        <p class="ts-cap" id="tsSalesCaption"><?= esc($sp['sales_caption']) ?></p>
         <div class="ts-legend" id="tsSalesLegend">
-            <?php foreach ($st['sales_series'] as $s): ?>
+            <?php $legend = []; foreach (array_merge($st['sales_series'], $st['sales_ss_series']) as $s) { $legend[$s['key']] ??= $s; } // each supplier once ?>
+            <?php foreach ($legend as $s): ?>
                 <span><i class="ts-sw" style="background: <?= esc($s['color'], 'attr') ?>"></i><?= esc($s['name']) ?><?= $badges($s) ?></span>
             <?php endforeach; ?>
+            <?php if ($spOn && $st['sales_ss_series'] !== []): ?><?= $ssLegend() ?><?php endif; ?>
         </div>
-        <div class="ts-canvas"><canvas id="tsSalesChart" role="img" aria-label="Sales by supplier per period"></canvas></div>
+        <div class="ts-canvas"><canvas id="tsSalesChart" role="img" aria-label="Sales by supplier per period<?= $spOn ? ', real and sample' : '' ?>"></canvas></div>
+        <?php if ($st['sales_shade_runs'] !== []): ?><p class="ts-note" id="tsSalesShadeNote">Shaded: <?= esc($st['sales_shade_text']) ?>.</p><?php endif; ?>
     </div>
 
     <div class="ts-chart">
@@ -196,6 +210,7 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
             <?php if ($spOn && $st['buy_sp_series'] !== []): ?><?= $spLegend() ?><?php endif; ?>
         </div>
         <div class="ts-canvas"><canvas id="tsBuyChart" role="img" aria-label="Purchases received by supplier per period<?= $spOn ? ', real and sample' : '' ?>"></canvas></div>
+        <?php if ($st['shade_runs'] !== []): ?><p class="ts-note" id="tsBuyShadeNote">Shaded: <?= ucfirst($lightText()) ?>.</p><?php endif; ?>
         <?php if ($spOn): ?><p class="ts-sp-note" id="tsSampleNote"><?= esc($sp['note']) ?></p><?php endif; ?>
         <?= $spStock() ?>
         <?= $reconcile() ?>
@@ -206,20 +221,29 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
         <div class="ts-scroll">
             <table class="ts-table" id="tsTable">
                 <thead>
+                    <?php if ($spOn): ?>
+                        <tr class="ts-group" id="tsTableGroups">
+                            <th></th>
+                            <th colspan="8" class="ts-group-real"><?= esc($st['real_group']) ?></th>
+                            <th colspan="5" class="sp ts-group-sp">Sample (prepared by the researchers)</th>
+                        </tr>
+                    <?php endif; ?>
                     <tr>
                         <th>Supplier</th>
                         <th class="num">Units sold</th>
                         <th class="num">Sales (₱)</th>
                         <th class="num">Share</th>
-                        <th class="num"><?= esc(preg_replace('/ \(same days\)$/', '', $st['vs_header'])) ?><?= str_ends_with($st['vs_header'], '(same days)') ? '<small>same days</small>' : '' ?></th>
-                        <th class="num">Units received<?= $spOn ? '<small>real</small>' : '' ?></th>
-                        <th class="num">Purchases received (₱)<?= $spOn ? '<small>real</small>' : '' ?></th>
-                        <th class="num">Orders received<?= $spOn ? '<small>real</small>' : '' ?></th>
-                        <th>Last received<?= $spOn ? '<small>real</small>' : '' ?></th>
+                        <th class="num" id="tsVsHeader"><?= esc($st['vs_header']) ?><?= $st['vs_sub'] !== '' ? '<small>' . esc($st['vs_sub']) . '</small>' : '' ?></th>
+                        <th class="num">Units received</th>
+                        <th class="num">Purchases received (₱)</th>
+                        <th class="num">Orders received</th>
+                        <th>Last received</th>
                         <?php if ($spOn): ?>
-                            <th class="num sp">Units received<small>sample</small></th>
-                            <th class="num sp">Purchases received (₱)<small>sample</small></th>
-                            <th class="num sp">Receipts<small>sample</small></th>
+                            <th class="num sp">Units sold</th>
+                            <th class="num sp">Sales (₱)</th>
+                            <th class="num sp">Units received</th>
+                            <th class="num sp">Purchases received (₱)</th>
+                            <th class="num sp">Receipts</th>
                         <?php endif; ?>
                     </tr>
                 </thead>
@@ -236,6 +260,8 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
                             <td class="num"><?= $r['orders'] > 0 ? $r['orders'] : '&mdash;' ?></td>
                             <td class="name"><?= $r['last'] !== null ? esc((new DateTimeImmutable($r['last']))->format('M j, Y')) : '&mdash;' ?></td>
                             <?php if ($spOn): ?>
+                                <td class="num sp"><?= $r['units_ss'] > 0 ? number_format($r['units_ss']) : '&mdash;' ?></td>
+                                <td class="num sp"><?= $r['units_ss'] > 0 ? $plain($r['cents_ss']) : '&mdash;' ?></td>
                                 <td class="num sp"><?= $r['orders_sp'] > 0 ? number_format($r['units_sp']) : '&mdash;' ?></td>
                                 <td class="num sp"><?= $r['orders_sp'] > 0 ? $plain($r['cents_sp']) : '&mdash;' ?></td>
                                 <td class="num sp"><?= $r['orders_sp'] > 0 ? $r['orders_sp'] : '&mdash;' ?></td>
@@ -243,7 +269,7 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
                         </tr>
                     <?php endforeach; ?>
                     <?php if ($st['table'] === []): ?>
-                        <tr><td colspan="<?= $spOn ? 12 : 9 ?>" class="text-center py-4 ts-hint">No sales or purchases in this window.</td></tr>
+                        <tr><td colspan="<?= $spOn ? 14 : 9 ?>" class="text-center py-4 ts-hint">No sales or purchases in this window.</td></tr>
                     <?php endif; ?>
                     <tr class="ts-total">
                         <td>Total</td>
@@ -256,6 +282,8 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
                         <td class="num"><?= $total['orders'] ?></td>
                         <td></td>
                         <?php if ($spOn): ?>
+                            <td class="num sp" id="tsTotalSampleUnitsSold"><?= number_format($total['units_ss']) ?></td>
+                            <td class="num sp" id="tsTotalSampleSold"><?= $plain($total['cents_ss']) ?></td>
                             <td class="num sp" id="tsTotalSampleUnits"><?= number_format($total['units_sp']) ?></td>
                             <td class="num sp" id="tsTotalSample"><?= $plain($total['cents_sp']) ?></td>
                             <td class="num sp"><?= $total['orders_sp'] ?></td>
@@ -272,18 +300,20 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
         <p class="ts-cap">Sales of items whose main supplier is <?= esc($single['name']) ?>, next to orders received from them.<?= $spOn ? ' ' . esc($sp['caption']) : '' ?></p>
         <?php if ($sp['stale']): ?><p class="ts-stale" id="tsSampleStale"><?= esc($sp['stale_text']) ?></p><?php endif; ?>
         <div class="ts-legend">
-            <span><i class="ts-sw" style="background: <?= SupplierTrend::SALES_COLOR ?>"></i>Sales</span>
+            <span><i class="ts-sw" style="background: <?= SupplierTrend::SALES_COLOR ?>"></i>Sales<?= $spOn ? ' (real)' : '' ?></span>
+            <?php if ($singleSs): ?><span class="ts-sp-legend"><i class="ts-sw ts-hatch" style="--c: <?= SupplierTrend::SALES_COLOR ?>"></i><?= esc($sp['sales_legend']) ?> <span class="ts-badge">Sample</span></span><?php endif; ?>
             <span><i class="ts-sw" style="background: <?= SupplierTrend::PURCHASES_COLOR ?>"></i>Purchases received<?= $spOn ? ' (real)' : '' ?></span>
             <?php if ($singleSp): ?><span class="ts-sp-legend"><i class="ts-sw ts-hatch" style="--c: <?= SupplierTrend::PURCHASES_COLOR ?>"></i><?= esc($sp['legend']) ?> <span class="ts-badge">Sample</span></span><?php endif; ?>
         </div>
         <div class="ts-canvas"><canvas id="tsSingleChart" role="img" aria-label="Sales vs purchases received per period"></canvas></div>
         <?php if ($spOn): ?>
+            <?php if ($singleSs): ?><p class="ts-note" id="tsSingleSales">Sales in this window: <?= $peso($single['cents']) ?> real &middot; <?= $peso($single['cents_ss']) ?> sample <span class="ts-badge">Sample</span></p><?php endif; ?>
             <p class="ts-note" id="tsSingleTotals">Purchases received in this window: <?= $peso($single['cents_in']) ?> real<?php if ($singleSp): ?> &middot; <?= $peso($single['cents_sp']) ?> sample <span class="ts-badge">Sample</span><?php endif; ?></p>
             <p class="ts-sp-note" id="tsSampleNote"><?= esc($sp['note']) ?></p>
             <?= $spStock() ?>
         <?php endif; ?>
         <?php if (in_array(true, $st['shaded'], true)): ?>
-            <p class="ts-note">Light bars = <?= $spOn ? esc(lcfirst($st['shade_text'])) : 'no orders recorded yet in that period (' . ($st['orders_start'] !== null ? 'orders start ' . esc((new DateTimeImmutable($st['orders_start']))->format('M j, Y')) : 'no orders recorded yet') . ')' ?>.</p>
+            <p class="ts-note">Light bars = <?= $lightText() ?>.</p>
         <?php endif; ?>
         <?= $reconcile() ?>
         <p class="ts-note"><?= esc(SupplierTrend::FOOTNOTE) ?> <a href="<?= esc(site_url('admin/procurement-report') . '?tab=suppliers', 'attr') ?>">Procurement Report &rsaquo; Suppliers</a>.</p>
@@ -298,11 +328,15 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
         'soFar'      => $st['so_far_index'],
         'shadeUntil' => $st['shade_until'],
         'shadeFrom'  => $st['shade_from'],
-        'shadeText'  => $st['shade_text'],
+        'shadeText'  => $st['shade_label'],
+        'shadeRuns'  => $st['shade_runs'],
+        'salesShadeRuns' => $st['sales_shade_runs'],
+        'salesShadeText' => $st['sales_shade_label'],
         'sales'      => array_map(static fn ($s) => ['name' => $s['name'], 'color' => $s['color'], 'values' => $s['values']], $st['sales_series']),
+        'salesSs'    => array_map(static fn ($s) => ['name' => $s['name'], 'color' => $s['color'], 'values' => $s['values']], $st['sales_ss_series']),
         'buy'        => array_map(static fn ($s) => ['name' => $s['name'], 'color' => $s['color'], 'values' => $s['values']], $st['buy_series']),
         'buySp'      => array_map(static fn ($s) => ['name' => $s['name'], 'color' => $s['color'], 'values' => $s['values']], $st['buy_sp_series']),
-        'single'     => $single === null ? null : ['sales' => $single['sales'], 'purchases' => $single['purchases'], 'purchasesSp' => $singleSp ? $single['purchases_sp'] : null, 'spOn' => $spOn, 'empty' => $singleEmpty],
+        'single'     => $single === null ? null : ['sales' => $single['sales'], 'salesSs' => $singleSs ? $single['sales_ss'] : null, 'purchases' => $single['purchases'], 'purchasesSp' => $singleSp ? $single['purchases_sp'] : null, 'spOn' => $spOn, 'empty' => $singleEmpty],
         'emptyText'  => 'No sales or purchases in this window',
         'minAxis'    => SupplierTrend::MIN_AXIS,
         'colors'     => ['sales' => SupplierTrend::SALES_COLOR, 'buy' => SupplierTrend::PURCHASES_COLOR, 'placeholder' => SupplierTrend::PLACEHOLDER_COLOR],
@@ -312,23 +346,27 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
     const full = v => '₱' + Number(v).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const short = v => v >= 1e6 ? '₱' + +(v / 1e6).toFixed(1) + 'M' : v >= 1000 ? '₱' + +(v / 1000).toFixed(1) + 'k' : '₱' + v;
 
-    // Periods with no purchase records (before the first order, or the gap after the sample history): shaded, text in the middle.
+    // Periods with no data (the gap after the official history / the sample, or before the first order): shaded, a short
+    // label in the middle only when it fits (the full sentence is in the note under the chart).
     const shade = {
         id: 'tsShade',
         beforeDatasetsDraw(chart, args, opts) {
-            if (!opts || opts.until < 0) return;
+            if (!opts || !opts.runs || !opts.runs.length) return;
             const { ctx, chartArea: a, scales: { x } } = chart;
             const n = chart.data.labels.length;
-            const from = Math.max(0, opts.from || 0);
-            const left = from <= 0 ? a.left : (x.getPixelForValue(from - 1) + x.getPixelForValue(from)) / 2;
-            const right = opts.until >= n - 1 ? a.right : (x.getPixelForValue(opts.until) + x.getPixelForValue(opts.until + 1)) / 2;
             ctx.save();
-            ctx.fillStyle = '#F2F0EA';
-            ctx.fillRect(left, a.top, right - left, a.bottom - a.top);
-            ctx.fillStyle = '#8A8D80';
-            ctx.font = '12px Poppins, sans-serif';
-            ctx.textAlign = 'center';
-            ctx.fillText(opts.text, (left + right) / 2, (a.top + a.bottom) / 2, Math.max(40, right - left - 8));
+            opts.runs.forEach(([from, until]) => {
+                const left = from <= 0 ? a.left : (x.getPixelForValue(from - 1) + x.getPixelForValue(from)) / 2;
+                const right = until >= n - 1 ? a.right : (x.getPixelForValue(until) + x.getPixelForValue(until + 1)) / 2;
+                ctx.fillStyle = '#F2F0EA';
+                ctx.fillRect(left, a.top, right - left, a.bottom - a.top);
+                ctx.fillStyle = '#8A8D80';
+                ctx.font = '12px Poppins, sans-serif';
+                ctx.textAlign = 'center';
+                if (opts.text && ctx.measureText(opts.text).width <= right - left - 8) {
+                    ctx.fillText(opts.text, (left + right) / 2, (a.top + a.bottom) / 2);
+                }
+            });
             ctx.restore();
         }
     };
@@ -408,17 +446,19 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
         Chart.defaults.color = '#5C6152';
         const salesEl = document.getElementById('tsSalesChart');
         if (salesEl) {
-            new Chart(salesEl, { type: 'bar', data: { labels: TS.labels, datasets: stackedSets(TS.sales) }, options: base(true), plugins: [soFar] });
+            new Chart(salesEl, { type: 'bar', data: { labels: TS.labels, datasets: stackedSets(TS.sales).concat(sampleSets(TS.salesSs)) },
+                options: base(true, { tsShade: { runs: TS.salesShadeRuns, text: TS.salesShadeText } }), plugins: [shade, soFar] });
         }
         const buyEl = document.getElementById('tsBuyChart');
         if (buyEl) {
             new Chart(buyEl, { type: 'bar', data: { labels: TS.labels, datasets: stackedSets(TS.buy).concat(sampleSets(TS.buySp)) },
-                options: base(true, { tsShade: { from: TS.shadeFrom, until: TS.shadeUntil, text: TS.shadeText } }), plugins: [shade, soFar] });
+                options: base(true, { tsShade: { runs: TS.shadeRuns, text: TS.shadeText } }), plugins: [shade, soFar] });
         }
         const oneEl = document.getElementById('tsSingleChart');
         if (oneEl && TS.single) {
             const sp = TS.single.purchasesSp;
-            const top = Math.max(TS.minAxis, ...TS.single.sales, ...TS.single.purchases.map((v, i) => (v || 0) + (sp ? sp[i] || 0 : 0)));
+            const ss = TS.single.salesSs;
+            const top = Math.max(TS.minAxis, ...TS.single.sales.map((v, i) => (v || 0) + (ss ? ss[i] || 0 : 0)), ...TS.single.purchases.map((v, i) => (v || 0) + (sp ? sp[i] || 0 : 0)));
             const stub = top * 0.012; // the thin light bar for a period with no orders recorded yet (axis at least TS.minAxis)
             const buys = TS.single.purchases.map(v => v === null ? stub : v);
             const opts = base(false);
@@ -428,9 +468,12 @@ $reconcile = static fn (): string => '<p class="ts-note" id="tsReconcile">' . ($
             opts.plugins.tooltip.callbacks.label = c => c.datasetIndex === 1 && TS.single.purchases[c.dataIndex] === null
                 ? 'Purchases received: no purchase records' : (c.raw === null ? null : `${c.dataset.label}: ${full(c.raw)}`);
             const sets = [
-                { label: 'Sales', data: TS.single.sales, backgroundColor: TS.colors.sales, borderWidth: 0, maxBarThickness: 28, stack: 's' },
+                { label: TS.single.spOn ? 'Sales (real)' : 'Sales', data: TS.single.sales, backgroundColor: TS.colors.sales, borderWidth: 0, maxBarThickness: 28, stack: 's' },
                 { label: TS.single.spOn ? 'Purchases received (real)' : 'Purchases received', data: buys, backgroundColor: TS.single.purchases.map(v => v === null ? TS.colors.placeholder : TS.colors.buy), borderWidth: 0, maxBarThickness: 28, stack: 'p' }
             ];
+            if (ss) {
+                sets.push({ label: 'Sales (sample)', data: ss, backgroundColor: hatch(TS.colors.sales), borderColor: TS.colors.sales, borderWidth: 1, maxBarThickness: 28, stack: 's' });
+            }
             if (sp) {
                 sets.push({ label: 'Purchases received (sample)', data: sp, backgroundColor: hatch(TS.colors.buy), borderColor: TS.colors.buy, borderWidth: 1, maxBarThickness: 28, stack: 'p' });
             }

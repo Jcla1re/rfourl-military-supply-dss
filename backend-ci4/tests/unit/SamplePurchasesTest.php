@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Libraries\SamplePurchases;
+use App\Libraries\SampleSales;
 use CodeIgniter\Test\CIUnitTestCase;
 
 /**
@@ -16,6 +17,7 @@ use CodeIgniter\Test\CIUnitTestCase;
 final class SamplePurchasesTest extends CIUnitTestCase
 {
     private const END = '2026-07-29';
+    private const TO  = '2026-11-30';
 
     /** Suppliers: two real ones (7 and 14 days), one sample supplier. */
     private function suppliers(): array
@@ -243,18 +245,107 @@ final class SamplePurchasesTest extends CIUnitTestCase
         $this->assertNotEmpty($late, 'Some restock orders arrive late.');
     }
 
-    public function testTheEndDateComesFromUntilOrTheSettingAndIsRefusedOtherwise(): void
+    public function testTheEndIsTheSettingAndTheSampleEndDateIsCheckedThenRefusedOtherwise(): void
     {
         $today = '2026-12-06';
-        $this->assertSame(['end' => '2026-07-29', 'error' => null], SamplePurchases::endDate(null, '2026-07-29', $today));
-        $this->assertSame(['end' => '2026-06-30', 'error' => null], SamplePurchases::endDate('2026-06-30', '2026-07-29', $today));
-        $this->assertSame(['end' => '2026-10-31', 'error' => null], SamplePurchases::endDate('2026-10-31', null, $today));
-        $this->assertStringContainsString("'Official history ends'", SamplePurchases::endDate(null, null, $today)['error']);
-        $this->assertStringContainsString('after', SamplePurchases::endDate('2026-08-01', '2026-07-29', $today)['error']);
-        $this->assertStringContainsString('future', SamplePurchases::endDate('2026-12-07', null, $today)['error']);
+        $this->assertSame(['end' => '2026-07-29', 'to' => '2026-11-30', 'error' => null], SamplePurchases::endDate('2026-07-29', null, null, $today), 'Default: Nov 30, 2026.');
+        $this->assertSame(SampleSales::DEFAULT_TO, SamplePurchases::endDate('2026-07-29', null, '', $today)['to']);
+        $this->assertSame(['end' => '2026-07-29', 'to' => '2026-10-31', 'error' => null], SamplePurchases::endDate('2026-07-29', null, '2026-10-31', $today), '--sample-to.');
+        $this->assertSame('2026-11-30', SamplePurchases::endDate('2026-07-29', '2026-12-01', null, $today)['to'], 'Before Real use starts: fine.');
+        $this->assertStringContainsString("'Official history ends'", SamplePurchases::endDate(null, null, null, $today)['error'], 'No setting: refused (no --until any more).');
+        $this->assertStringContainsString('must be after', SamplePurchases::endDate('2026-07-29', null, '2026-07-29', $today)['error']);
+        $this->assertStringContainsString('future', SamplePurchases::endDate('2026-07-29', null, '2026-12-07', $today)['error']);
+        $this->assertStringContainsString("'Real use starts'", SamplePurchases::endDate('2026-07-29', '2026-11-30', null, $today)['error'], 'Never overlapping real use.');
         foreach (['2026-02-30', 'yesterday', '2026/07/29'] as $bad) {
-            $this->assertStringContainsString('must be a date', SamplePurchases::endDate($bad, null, $today)['error'], $bad);
+            $this->assertStringContainsString('must be a date', SamplePurchases::endDate('2026-07-29', null, $bad, $today)['error'], $bad);
         }
+    }
+
+    // ------------------------------------------------------------------ version 2: continued by the sample sales
+
+    /** Made-up sample sales after the end: a few sizes most days, one size only sold in the sample period. */
+    private function sampleSales(string $to = self::TO): array
+    {
+        $out = [];
+        for ($d = '2026-07-30', $n = 0; $d <= $to; $d = gmdate('Y-m-d', strtotime($d . ' UTC') + 86400), $n++) {
+            foreach ([1, 2, 3, 8, 15] as $k => $i) {
+                if (($n + $k) % ($i < 4 ? 1 : 6) === 0) {
+                    $out[] = ['date' => $d, 'item_id' => sprintf('I-%03d', $i), 'qty' => 1 + ($n + $k) % 3, 'bulk' => false, 'sample' => true];
+                }
+            }
+            if ($n % 9 === 4) {
+                $out[] = ['date' => $d, 'item_id' => 'I-040', 'qty' => 2, 'bulk' => false, 'sample' => true]; // unsold before the end
+            }
+        }
+
+        return $out;
+    }
+
+    /** The official sales only (up to the end), without I-040, so it is first sold in the sample period. */
+    private function official(): array
+    {
+        return array_values(array_filter($this->sales(), static fn ($s) => $s['date'] <= self::END && $s['item_id'] !== 'I-040'));
+    }
+
+    public function testTheHistoryUpToTheOfficialEndIsExactlyAsWithoutSampleSales(): void
+    {
+        $v1 = SamplePurchases::plan($this->official(), $this->products(), $this->suppliers(), 20, self::END);
+        $v2 = SamplePurchases::plan(array_merge($this->official(), $this->sampleSales()), $this->products(), $this->suppliers(), 20, self::END, SamplePurchases::SEED, self::TO);
+
+        $upToEnd = array_values(array_filter($v2['receipts'], static fn ($r) => $r['arrival_date'] <= self::END));
+        $this->assertSame($v1['receipts'], $upToEnd, 'Same receipts, numbers, lines, units, prices, payment and late flags up to the official end.');
+        $this->assertSame($v1['receipts'], array_values(array_filter($v2['receipts'], static fn ($r) => $r['order_date'] <= self::END)), 'Nothing new is ORDERED on or before the end either.');
+        $after = array_values(array_filter($v2['receipts'], static fn ($r) => $r['arrival_date'] > self::END));
+        $this->assertNotEmpty($after, 'The sample sales get purchases after the end.');
+        foreach ($this->lines(['receipts' => $after]) as $l) {
+            $this->assertGreaterThan(self::END, $l['order_date'], 'Decided after the end.');
+            $this->assertLessThanOrEqual(self::TO, $l['arrival_date'], 'Never after the sample end date.');
+            $this->assertGreaterThanOrEqual($l['order_date'], $l['arrival_date']);
+            $this->assertNotSame('bulk', $l['kind'], 'Sample sales have no bulk lines.');
+        }
+        $this->assertSame('2026-07-29', $v2['end']);
+        $this->assertSame(self::TO, $v2['to']);
+    }
+
+    public function testAfterTheEndStockStillNeverGoesBelowZeroAndTheOwnerRuleCarriesOn(): void
+    {
+        $sales = array_merge($this->official(), $this->sampleSales());
+        $plan  = SamplePurchases::plan($sales, $this->products(), $this->suppliers(), 20, self::END, SamplePurchases::SEED, self::TO);
+        $in = [];
+        foreach ($this->lines($plan) as $l) {
+            if ($l['kind'] !== 'bulk') {
+                $in[$l['item_id']][$l['arrival_date']] = ($in[$l['item_id']][$l['arrival_date']] ?? 0) + $l['quantity'];
+            }
+        }
+        $out = [];
+        foreach ($sales as $s) {
+            if (! $s['bulk'] && isset($in[$s['item_id']])) {
+                $out[$s['item_id']][$s['date']] = ($out[$s['item_id']][$s['date']] ?? 0) + $s['qty'];
+            }
+        }
+        foreach ($out as $id => $days) {
+            $dates = array_unique(array_merge(array_keys($days), array_keys($in[$id])));
+            sort($dates);
+            $stock = 0;
+            foreach ($dates as $d) {
+                $stock += ($in[$id][$d] ?? 0) - ($days[$d] ?? 0);
+                $this->assertGreaterThanOrEqual(0, $stock, "{$id} on {$d}");
+            }
+        }
+        $kinds = array_count_values(array_column(array_filter($this->lines($plan), static fn ($l) => $l['arrival_date'] > self::END), 'kind'));
+        $this->assertArrayHasKey('restock', $kinds, 'The owner rule keeps ordering after the end.');
+        // I-040 is first sold in the sample period: its opening lot is decided after the end too.
+        $open = array_values(array_filter($this->lines($plan), static fn ($l) => $l['item_id'] === 'I-040' && $l['kind'] === 'opening'));
+        $this->assertCount(1, $open);
+        $this->assertGreaterThan(self::END, $open[0]['order_date']);
+    }
+
+    public function testAPurchaseDrivenByASampleSaleIsNeverDatedOnOrBeforeTheEnd(): void
+    {
+        // Ordered Jul 30 at the earliest, never arriving before it is ordered; dates after the end are kept.
+        $this->assertSame(['2026-07-30', '2026-08-04'], SamplePurchases::afterEnd('2026-07-28', '2026-08-04', self::END));
+        $this->assertSame(['2026-07-30', '2026-07-30'], SamplePurchases::afterEnd('2026-07-21', '2026-07-28', self::END));
+        $this->assertSame(['2026-08-10', '2026-08-17'], SamplePurchases::afterEnd('2026-08-10', '2026-08-17', self::END));
     }
 
     public function testProductionNeedsTheLiveFlagForLoadAndRemove(): void

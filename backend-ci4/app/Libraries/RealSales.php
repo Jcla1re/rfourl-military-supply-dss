@@ -22,8 +22,9 @@ use CodeIgniter\I18n\Time;
  * Months inside the gap (after the history end, before real use starts) are NO DATA, never 0 sold. The history-end
  * month is partial unless the end is its last day; the real-use month is partial unless it starts on the 1st.
  *
- * Used by the Projection tab and the order suggestions only (DemandProjection, OrderSuggestion). The DSS engine,
- * Reports and the other Sales & Demand Trends tabs still count every sale that is not voided (task B5b).
+ * Used by the Projection tab and the order suggestions (DemandProjection, OrderSuggestion), and by the Suppliers tab
+ * (SupplierTrend: its sales, and its purchases by the date received). The DSS engine, Reports and the other Sales &
+ * Demand Trends tabs still count every sale that is not voided (task B5b).
  */
 class RealSales
 {
