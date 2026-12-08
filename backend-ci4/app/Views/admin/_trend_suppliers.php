@@ -94,7 +94,6 @@ $lightText = static fn (): string => $spOn || $st['shade_text'] !== $st['no_orde
     .ts-note { font-size: 12px; color: #5C6152; margin: 8px 0 0; }
     .ts-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
     .ts-table th { background: #F2F0EA; font-size: 11px; letter-spacing: .03em; text-transform: uppercase; color: #3A3F33; padding: 9px 10px; text-align: left; vertical-align: bottom; }
-    .ts-table th small { display: block; text-transform: none; letter-spacing: 0; font-weight: 400; color: #8A8D80; }
     .ts-table td { padding: 9px 10px; border-bottom: 1px solid #EEECE5; font-variant-numeric: tabular-nums; }
     .ts-table .num { text-align: right; }
     .ts-table .name { white-space: nowrap; }
@@ -233,7 +232,7 @@ $lightText = static fn (): string => $spOn || $st['shade_text'] !== $st['no_orde
                         <th class="num">Units sold</th>
                         <th class="num">Sales (₱)</th>
                         <th class="num">Share</th>
-                        <th class="num" id="tsVsHeader"><?= esc($st['vs_header']) ?><?= $st['vs_sub'] !== '' ? '<small>' . esc($st['vs_sub']) . '</small>' : '' ?></th>
+                        <th class="num" id="tsVsHeader"><?= esc($st['vs_header']) ?></th>
                         <th class="num">Units received</th>
                         <th class="num">Purchases received (₱)</th>
                         <th class="num">Orders received</th>
@@ -292,6 +291,8 @@ $lightText = static fn (): string => $spOn || $st['shade_text'] !== $st['no_orde
                 </tbody>
             </table>
         </div>
+        <?php // The VS column's dates, once under the table (the same line as the PDF's), so the narrow header stays one line. ?>
+        <p class="ts-note" id="tsVsNote"><?= esc($st['vs_note']) ?>.</p>
         <p class="ts-note"><?= esc(SupplierTrend::FOOTNOTE) ?> <a href="<?= esc(site_url('admin/procurement-report') . '?tab=suppliers', 'attr') ?>">Procurement Report &rsaquo; Suppliers</a>.</p>
     </div>
 <?php else: ?>
