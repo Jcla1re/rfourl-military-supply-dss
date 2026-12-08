@@ -55,6 +55,22 @@ final class SupplierTrendTest extends CIUnitTestCase
         return (string) $result->response()->getBody();
     }
 
+    /**
+     * The Trends page's width comes from the window, never from its content (contain: inline-size). Without it a
+     * full-width chart, or the wide Suppliers table, held the main panel wide after the sidebar was collapsed and
+     * expanded again (Export CSV, the Top supplier card and the last month cut off). On every tab.
+     */
+    public function testTheTrendsPageWidthNeverComesFromItsContent(): void
+    {
+        foreach (['overview', 'products', 'abc', 'projection', 'daily', 'suppliers'] as $tab) {
+            $result = $this->asOwner()->get('admin/trend-analysis?tab=' . $tab);
+            $result->assertStatus(200);
+            $html = (string) $result->response()->getBody();
+            $this->assertMatchesRegularExpression('/\.page-wrap\.ta-page\s*\{[^}]*contain:\s*inline-size;[^}]*\}/', $html, $tab);
+            $this->assertStringContainsString('<div class="page-wrap ta-page">', $html, $tab . ': the wrapper the rule is for');
+        }
+    }
+
     private function xpath(string $html): DOMXPath
     {
         $doc = new DOMDocument();
