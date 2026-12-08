@@ -512,8 +512,13 @@ final class SamplePurchasesTest extends CIUnitTestCase
 
         $html = $this->page('&group=y');
         $this->assertMatchesRegularExpression('/id="tsCardSalesChange">Jan 1 – Jul 29, 2026: <span[^>]*>[^<]+<\/span> vs Jan 1 – Jul 29, 2025 \(real data only\)<\/div>/', $html);
-        $this->assertStringContainsString('id="tsVsHeader">vs 2025<small>Jan 1 – Jul 29, 2025 (real data only)</small></th>', $html);
-        $this->assertStringContainsString('id="tsCardSalesChange"><span>&mdash;</span> no days with real data in both periods to compare</div>', $this->page('&group=w'));
+        // The page, like the PDF: the header is just "vs 2025"; the dates are the PDF's line, once under the table.
+        $this->assertStringContainsString('id="tsVsHeader">vs 2025</th>', $html);
+        $this->assertStringContainsString('<p class="ts-note" id="tsVsNote">vs 2025: Jan 1 – Jul 29, 2025, real data only.</p>', $html);
+        $weekly = $this->page('&group=w');
+        $this->assertStringContainsString('id="tsCardSalesChange"><span>&mdash;</span> no days with real data in both periods to compare</div>', $weekly);
+        $this->assertStringContainsString('id="tsVsHeader">vs prev. period</th>', $weekly);
+        $this->assertStringContainsString('<p class="ts-note" id="tsVsNote">vs prev. period: no days with real data in both periods.</p>', $weekly);
         $pdf = view('admin/trend_suppliers_pdf', ['d' => $this->build('y'), 'charts' => ['sales' => '', 'buy' => ''], 'generatedAt' => 'now']);
         $this->assertStringContainsString('<td>Jan 1 – Jul 29, 2026 vs Jan 1 – Jul 29, 2025 (real data only)</td>', $pdf);
         // The PDF: the header is just "vs 2025"; the dates are one short line under the table.
