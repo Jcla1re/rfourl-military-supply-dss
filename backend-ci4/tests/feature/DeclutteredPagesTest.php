@@ -112,7 +112,7 @@ final class DeclutteredPagesTest extends CIUnitTestCase
         return view('admin/dashboard', $override + [
             'title' => 'Dashboard', 'pageTitle' => 'Dashboard', 'active' => 'dashboard', 'totalStock' => 30,
             'reorderSummary' => ['needs' => 1, 'on_order' => 0, 'out_of_stock' => 0, 'at_reorder_point' => 1], 'salesToday' => 180, 'salesYesterday' => 90,
-            'monthTotal' => 900, 'monthPill' => \App\Libraries\DashboardStats::vsLastMonth(900, 600), 'monthRange' => 'Dec 1–13 vs Nov 1–13',
+            'monthTotal' => 900, 'monthPill' => \App\Libraries\DashboardStats::vsLastMonth(900, 600), 'monthRange' => 'Dec 1–13 vs Nov 1–13', 'monthFrom' => '2026-12-01', 'monthTo' => '2026-12-13',
             'weekLabels' => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun · today'], 'weekData' => [0, 0, 0, 0, 0, 90, 90], 'lastWeekData' => [0, 0, 0, 0, 0, 0, 0],
             'weekDates' => [], 'lastWeekDates' => [],
             'seasonLabels' => ['Clothes'], 'seasonData' => [2], 'topProducts' => [['item_name' => 'Whistle', 'units_sold' => 4]],
@@ -136,6 +136,45 @@ final class DeclutteredPagesTest extends CIUnitTestCase
         $this->assertSame('Dec 1–13 vs Nov 1–13', $x->query('//*[contains(@class,"dash-stat")][@title]')->item(0)->getAttribute('title'), 'This Month names the compared dates.');
         $this->assertStringContainsString('▲ 50%', $html, 'This Month: 900 vs 600.');
         $this->assertStringContainsString('vs ₱600 same days last month', $html);
+    }
+
+    public function testEveryStatCardIsALinkWithAChevron(): void
+    {
+        $x     = $this->html($this->dashboard());
+        $cards = $x->query('//*[contains(concat(" ",@class," ")," dash-stat ")]');
+        $this->assertSame(4, $cards->length);
+
+        $expected = [
+            'Total Stock on Hand' => '/admin/inventory',
+            'Sales Today'         => '/admin/sales?tab=receipts',
+            'Sales Yesterday'     => '/admin/sales?tab=receipts&date=' . date('Y-m-d', strtotime('-1 day')),
+            // Reports › Sales Journal for exactly the card's dates (same rules as the card: see VoidedSalesReadsTest).
+            'This Month'          => '/admin/reports?type=sales&from=2026-12-01&to=2026-12-13',
+        ];
+        foreach ($cards as $card) {
+            $label = trim($x->query('.//*[contains(@class,"label")]', $card)->item(0)->textContent);
+            $this->assertArrayHasKey($label, $expected);
+            $this->assertSame('a', $card->nodeName, "{$label} is a real link.");
+            $this->assertStringEndsWith($expected[$label], $card->getAttribute('href'), $label);
+            $this->assertFalse($card->hasAttribute('aria-label'), "{$label}: the label and number inside are what is read.");
+
+            $chev = $x->query('.//*[contains(concat(" ",@class," ")," chev ")]', $card);
+            $this->assertSame(1, $chev->length, "{$label} has one chevron.");
+            $this->assertSame('›', trim($chev->item(0)->textContent));
+            $this->assertSame('true', $chev->item(0)->getAttribute('aria-hidden'), 'The chevron is decoration.');
+        }
+        foreach ($cards as $card) {
+            $this->assertStringNotContainsString('trend-analysis', $card->getAttribute('href'), 'No card links to Sales & Demand Trends (it hides test sales).');
+        }
+
+        // Hover / focus styles.
+        preg_match('#<style>(.*?)</style>#s', (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php'), $style);
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+        $this->assertMatchesRegularExpression('/a\.dash-stat \.chev \{[^}]*font-size: 18px;[^}]*color: #8A8D7E;[^}]*transition: color \.15s ease, transform \.15s ease;/', $css);
+        $this->assertMatchesRegularExpression('/a\.dash-stat:hover \{ box-shadow: inset 0 0 0 1px #B5AF9E, 0 4px 14px rgba\(44, 58, 30, \.08\); cursor: pointer; \}/', $css);
+        $this->assertStringContainsString('a.dash-stat:hover .chev { color: #1F2617; transform: translateX(2px); }', $css);
+        $this->assertStringContainsString('a.dash-stat, a.dash-stat:hover, a.dash-stat:focus { color: inherit; text-decoration: none; }', $css);
+        $this->assertMatchesRegularExpression('/a\.dash-stat:focus-visible:not\(#focus-boost\) \{[^}]*rgba\(74, 103, 65, \.18\)/', $css, 'The page\'s green focus ring.');
     }
 
     public function testTheStatCardsHaveNoIcons(): void

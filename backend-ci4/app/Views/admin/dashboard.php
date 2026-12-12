@@ -81,8 +81,27 @@
     color: inherit;
     transition: box-shadow 0.15s ease;
 }
-a.dash-stat:hover { box-shadow: 0 2px 8px rgba(31, 38, 23, .08); cursor: pointer; }
 .dash-stat .label { color: #5C6152; font-size: 16px; font-weight: 500; line-height: 1.5; }
+
+/* Clickable cards: a grey chevron top-right of the label row; on hover a border (an inset ring, so the
+   card's size never changes), a soft shadow and the chevron darkens and nudges right. The text keeps its
+   own colours: no link blue, no underline. */
+a.dash-stat { position: relative; transition: box-shadow .15s ease; }
+a.dash-stat, a.dash-stat:hover, a.dash-stat:focus { color: inherit; text-decoration: none; }
+a.dash-stat .label { padding-right: 22px; } /* room for the chevron */
+a.dash-stat .chev {
+    position: absolute; top: 18px; right: 18px;
+    font-size: 18px; line-height: 24px; color: #8A8D7E;
+    transition: color .15s ease, transform .15s ease;
+}
+a.dash-stat:hover { box-shadow: inset 0 0 0 1px #B5AF9E, 0 4px 14px rgba(44, 58, 30, .08); cursor: pointer; }
+a.dash-stat:hover .chev { color: #1F2617; transform: translateX(2px); }
+/* Keyboard focus: the page's green ring (as on inputs and buttons), plus the green edge. */
+a.dash-stat:focus-visible:not(#focus-boost) { outline: none; box-shadow: inset 0 0 0 1px #4A6741, 0 0 0 3px rgba(74, 103, 65, .18); }
+@media (prefers-reduced-motion: reduce) {
+    a.dash-stat .chev { transition: none; }
+    a.dash-stat:hover .chev { transform: none; }
+}
 .dash-stat .value { font-size: 32px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .dash-stat .value .unit { font-size: 14px; font-weight: 500; color: #5C6152; margin-left: 4px; }
 .dash-stat .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 400; color: #5C6152; }
@@ -187,29 +206,40 @@ a.dash-stat:hover { box-shadow: 0 2px 8px rgba(31, 38, 23, .08); cursor: pointer
             <a href="<?= site_url('admin/inventory') ?>" class="dash-stat">
                 <div class="label">Total Stock on Hand</div>
                 <div class="value"><?= $number($stockValue) ?><span class="unit">unit<?= $stockValue === 1 ? '' : 's' ?></span></div>
+                <span class="chev" aria-hidden="true">›</span>
             </a>
         </div>
         <div class="col-md-6 col-xl-3">
             <a href="<?= site_url('admin/sales') . '?tab=receipts' ?>" class="dash-stat">
                 <div class="label">Sales Today</div>
                 <div class="value"><?= $number((float) ($salesToday ?? 0), '₱') ?></div>
+                <span class="chev" aria-hidden="true">›</span>
             </a>
         </div>
         <div class="col-md-6 col-xl-3">
             <a href="<?= site_url('admin/sales') . '?tab=receipts&date=' . date('Y-m-d', strtotime('-1 day')) ?>" class="dash-stat">
                 <div class="label">Sales Yesterday</div>
                 <div class="value"><?= $number((float) ($salesYesterday ?? 0), '₱') ?></div>
+                <span class="chev" aria-hidden="true">›</span>
             </a>
         </div>
         <div class="col-md-6 col-xl-3">
-            <div class="dash-stat" title="<?= esc($monthRange ?? '', 'attr') ?>">
+            <?php
+                // Reports › Sales Journal for exactly the card's dates (1st → today): its period total uses the same
+                // rules as the card (voided receipts left out, test sales counted). See AccountingReports::salesJournal().
+                $monthFrom = $monthFrom ?? date('Y-m-01');
+                $monthTo   = $monthTo ?? date('Y-m-d');
+                $monthUrl  = site_url('admin/reports') . '?type=sales&from=' . $monthFrom . '&to=' . $monthTo;
+            ?>
+            <a href="<?= esc($monthUrl, 'attr') ?>" class="dash-stat" title="<?= esc($monthRange ?? '', 'attr') ?>">
                 <div class="label">This Month</div>
                 <div class="value"><?= $number((float) ($monthTotal ?? 0), '₱') ?></div>
                 <div class="foot">
                     <span class="dash-pill <?= esc($monthPill['tone'], 'attr') ?>"><?= esc($monthPill['text']) ?></span>
                     <?php if (($monthPill['note'] ?? '') !== ''): ?><span><?= esc($monthPill['note']) ?></span><?php endif; ?>
                 </div>
-            </div>
+                <span class="chev" aria-hidden="true">›</span>
+            </a>
         </div>
     </div>
 

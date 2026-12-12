@@ -66,6 +66,9 @@ class DashboardController extends BaseController
             'monthTotal'     => $monthTotal,
             'monthPill'      => DashboardStats::vsLastMonth($monthTotal, $lastMonthTotal),
             'monthRange'     => $month['label'],
+            // The same dates the card adds up, for its link to Reports › Sales Journal.
+            'monthFrom'      => $month['from'],
+            'monthTo'        => $month['to'],
             'weekLabels'     => $weekly['labels'],
             'weekData'       => $weekly['data'],
             'lastWeekData'   => $lastWeekly['data'],
