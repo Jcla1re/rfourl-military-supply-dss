@@ -16,24 +16,10 @@
 .dash-alert {
     background: #fff; border: 1px solid var(--accent-maroon); border-radius: var(--radius-card);
     padding: 18px 22px; display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 20px;
-    animation: dashAlertGlow 1.8s ease-out infinite;
 }
-.dash-alert .icon {
-    color: var(--accent-maroon); font-size: 28px; flex-shrink: 0;
-    display: inline-block;
-    animation: dashAlertPulse 1s ease-in-out infinite;
-}
+.dash-alert .icon { color: var(--accent-maroon); font-size: 28px; flex-shrink: 0; display: inline-block; }
 .dash-alert .title { font-weight: 800; font-size: 16px; }
-
-@keyframes dashAlertPulse {
-    0%, 100% { transform: scale(1); }
-    50%      { transform: scale(1.35) rotate(-4deg); }
-}
-@keyframes dashAlertGlow {
-    0%   { box-shadow: 0 0 0 0 rgba(122, 32, 32, 0.35); }
-    70%  { box-shadow: 0 0 0 10px rgba(122, 32, 32, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(122, 32, 32, 0); }
-}
+.dash-alert .sub { color: #666; font-size: 13px; }
 
 .dash-stat {
     background: #fff; border-radius: var(--radius-card); padding: 20px 22px; display: flex; align-items: center; gap: 16px;
@@ -88,10 +74,20 @@ a.dash-stat:hover { box-shadow: 0 2px 8px rgba(31, 38, 23, .08); cursor: pointer
     <div class="dash-alert">
         <div class="d-flex align-items-center gap-3">
             <span class="icon"><i class="bi bi-exclamation-triangle"></i></span>
-            <div class="title">
-                <?php $needs = (int) ($reorderSummary['needs'] ?? 0); $onOrder = (int) ($reorderSummary['on_order'] ?? 0); ?>
-                <?= $needs ?> item<?= $needs === 1 ? '' : 's' ?> need<?= $needs === 1 ? 's' : '' ?> reordering &middot; <?= $onOrder ?> on order.
-                <?= esc(($alertItem['item_name'] ?? 'An item') . (! empty($alertItem['size']) ? ' (Size ' . $alertItem['size'] . ')' : '')) ?> is at its Reorder At number.
+            <?php
+                $needs      = (int) ($reorderSummary['needs'] ?? 0);
+                $onOrder    = (int) ($reorderSummary['on_order'] ?? 0);
+                $outOfStock = (int) ($reorderSummary['out_of_stock'] ?? 0);
+                $atRop      = (int) ($reorderSummary['at_reorder_point'] ?? 0);
+                $parts      = [];
+                if ($outOfStock > 0) { $parts[] = $outOfStock . ' out of stock'; }
+                if ($atRop > 0)      { $parts[] = $atRop . ' at reorder point'; }
+                if ($onOrder > 0)    { $parts[] = $onOrder . ' already ordered'; }
+            ?>
+            <div>
+                <div class="title"><?= $needs ?> item<?= $needs === 1 ? '' : 's' ?> need<?= $needs === 1 ? 's' : '' ?> reordering</div>
+                <div class="sub"><?= $needs > 0 ? esc(implode(' · ', $parts)) : 'Everything below its reorder point is already on order' ?></div>
+                <div class="sub"><?= esc(($alertItem['item_name'] ?? 'An item') . (! empty($alertItem['size']) ? ' (Size ' . $alertItem['size'] . ')' : '')) ?> is at its Reorder At number.</div>
             </div>
         </div>
         <?php if (! empty($alertNotice)): ?>

@@ -3,43 +3,78 @@
 <?= $this->section('content') ?>
 
 <style>
+/* The page's width comes from the window, never from its content (same fix as Sales & Demand Trends'
+   .ta-page). Without it, Chart.js's fixed-px canvas held the main panel wide after the sidebar was
+   expanded: the page overflowed and the banner, This Month card and legend were cut off on the right.
+   .page-wrap is a normal block in .main-scroll, so it still fills the panel's full width. */
+.page-wrap.dash-page { contain: inline-size; }
+
+/* Reorder banner. Red when items need reordering; it breathes (slow glow, card only) only when something is
+   out of stock; calm grey when everything below its reorder point is already on order. */
 .dash-alert {
-    background: #fff;
-    border: 1px solid var(--accent-maroon);
+    background: #FDF3F1;
+    border: 2px solid #E9B9B2;
     border-radius: var(--radius-card);
-    padding: 18px 22px;
+    padding: 16px 20px;
     display: flex;
     align-items: center;
     justify-content: space-between;
+    flex-wrap: wrap;
     gap: 16px;
     margin-bottom: 20px;
-    animation: dashAlertGlow 1.8s ease-out infinite;
+    box-shadow: 0 2px 6px rgba(192, 57, 43, .06);
 }
 .dash-alert .icon {
-    color: var(--accent-maroon); font-size: 28px; flex-shrink: 0;
-    display: inline-block;
-    animation: dashAlertPulse 1s ease-in-out infinite;
+    width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #fff; border: 1px solid #F0CFCA;
+    color: #C0392B; font-size: 22px;
 }
-.dash-alert .title { font-weight: 800; font-size: 18px; }
-.dash-alert .sub { color: #666; font-size: 13px; }
+.dash-alert .title { font-weight: 600; font-size: 16px; color: #7A2020; line-height: 1.35; }
+.dash-alert .sub { font-weight: 400; font-size: 14px; color: #8E3A30; }
+.dash-alert--calm { background: #fff; border-color: #E2DFD6; box-shadow: none; }
+.dash-alert--calm .icon { background: #F5F3EE; border-color: #E2DFD6; color: #6B6F63; }
+.dash-alert--calm .title { color: #1F2617; }
+.dash-alert--calm .sub { color: #5C6152; }
+.dash-alert--urgent { animation: dashAlertBreathe 2.4s ease-in-out infinite; }
 
-@keyframes dashAlertPulse {
-    0%, 100% { transform: scale(1); }
-    50%      { transform: scale(1.35) rotate(-4deg); }
+/* Review Alerts: solid red when something needs reordering, a quiet outline in the calm state.
+   Colours go through Bootstrap's own .btn variables, so hover/active/focus all follow them. */
+.dash-alert-btn {
+    --bs-btn-padding-x: 18px; --bs-btn-padding-y: 8px; --bs-btn-font-weight: 600; --bs-btn-border-width: 1.5px;
+    --bs-btn-bg: #C0392B; --bs-btn-color: #fff; --bs-btn-border-color: #C0392B;
+    --bs-btn-hover-bg: #A93226; --bs-btn-hover-color: #fff; --bs-btn-hover-border-color: #A93226;
+    --bs-btn-active-bg: #A93226; --bs-btn-active-color: #fff; --bs-btn-active-border-color: #A93226;
+    white-space: nowrap;
 }
-@keyframes dashAlertGlow {
-    0%   { box-shadow: 0 0 0 0 rgba(122, 32, 32, 0.35); }
-    70%  { box-shadow: 0 0 0 10px rgba(122, 32, 32, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(122, 32, 32, 0); }
+.dash-alert-btn--outline {
+    --bs-btn-bg: #fff; --bs-btn-color: #1F2617; --bs-btn-border-color: #B5AF9E;
+    --bs-btn-hover-bg: #F5F3EE; --bs-btn-hover-color: #1F2617; --bs-btn-hover-border-color: #8A8D7E;
+    --bs-btn-active-bg: #F5F3EE; --bs-btn-active-color: #1F2617; --bs-btn-active-border-color: #8A8D7E;
+}
+/* Keyboard focus: a white gap and a ring in the button's own colour (beats the theme's green ring). */
+.dash-alert .dash-alert-btn:focus-visible:not(#focus-boost) {
+    background-color: var(--bs-btn-bg); color: var(--bs-btn-color); border-color: var(--bs-btn-border-color);
+    box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgba(192, 57, 43, .45);
+}
+.dash-alert .dash-alert-btn--outline:focus-visible:not(#focus-boost) { box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgba(74, 103, 65, .45); }
+@keyframes dashAlertBreathe {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(192, 57, 43, 0), 0 2px 6px rgba(192, 57, 43, .06); }
+    50%      { box-shadow: 0 0 0 5px rgba(192, 57, 43, .10), 0 10px 28px rgba(192, 57, 43, .20); border-color: #D98A80; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .dash-alert--urgent { animation: none; }
 }
 
+/* Stat cards (no icons, like the Sales & Demand Trends summary cards): label top-left, the number,
+   an optional line under it. */
 .dash-stat {
     background: #fff;
     border-radius: var(--radius-card);
-    padding: 20px 22px;
+    padding: 18px;
     display: flex;
-    align-items: center;
-    gap: 16px;
+    flex-direction: column;
+    gap: 8px;
     box-shadow: 0 1px 3px rgba(0,0,0,.06);
     height: 100%;
     text-decoration: none;
@@ -47,12 +82,14 @@
     transition: box-shadow 0.15s ease;
 }
 a.dash-stat:hover { box-shadow: 0 2px 8px rgba(31, 38, 23, .08); cursor: pointer; }
-.dash-stat .icon { font-size: 28px; flex-shrink: 0; }
-.dash-stat .label { color: #444; font-size: 15px; }
-.dash-stat .value { font-size: 30px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
-.dash-stat .trend { margin-left: auto; text-align: right; font-size: 12px; color: #666; }
-.dash-stat .trend .pct { color: #2f6431; font-weight: 700; }
-.dash-stat .trend .pct.down { color: var(--accent-maroon); }
+.dash-stat .label { color: #5C6152; font-size: 16px; font-weight: 500; line-height: 1.5; }
+.dash-stat .value { font-size: 32px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.dash-stat .value .unit { font-size: 14px; font-weight: 500; color: #5C6152; margin-left: 4px; }
+.dash-stat .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 400; color: #5C6152; }
+.dash-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; line-height: 1.5; white-space: nowrap; }
+.dash-pill.up   { background: #E6F1E4; color: #2f6431; }
+.dash-pill.down { background: #F8E9E9; color: var(--accent-maroon); }
+.dash-pill.same { background: #EEEEEA; color: #5C6152; }
 
 .chart-card {
     background: #fff;
@@ -61,82 +98,144 @@ a.dash-stat:hover { box-shadow: 0 2px 8px rgba(31, 38, 23, .08); cursor: pointer
     box-shadow: 0 1px 3px rgba(0,0,0,.06);
     height: 100%;
 }
-.chart-card h6 { font-weight: 700; font-size: 15px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid #eee; }
+.chart-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 24px; }
+.chart-head h2 { font-weight: 600; font-size: 18px; margin: 0; }
 
-.sales-chart-wrap { position: relative; }
-.sales-chart-empty {
-    position: absolute; inset: 0;
-    display: flex; align-items: center; justify-content: center;
-    margin: 0; font-size: 14px; color: #5C6152; pointer-events: none;
+/* The chart's own legend (Chart.js's is off): buttons that hide/show a line. */
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.chart-legend button {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: none; border: 0; padding: 4px 2px; border-radius: 6px;
+    font-size: 14px; color: #5C6152; cursor: pointer;
 }
+.chart-legend button:focus-visible { outline: 2px solid #3d5230; outline-offset: 2px; }
+.chart-legend .swatch { display: inline-block; width: 24px; height: 3px; border-radius: 2px; flex-shrink: 0; }
+.chart-legend .swatch.solid  { background: #3d5230; }
+.chart-legend .swatch.dashed { background: repeating-linear-gradient(90deg, #9C998F 0 5px, transparent 5px 10px); }
+.chart-legend button[aria-pressed="false"] { opacity: .5; }
+.chart-legend button[aria-pressed="false"] .text { text-decoration: line-through; }
+
+/* The chart fills this box (maintainAspectRatio: false): a fixed height, so it doesn't collapse to a thin
+   strip on a phone. 310px is the height it had on desktop (1540px window) with the old fixed aspect ratio. */
+.sales-chart-wrap { position: relative; width: 100%; min-width: 0; height: 310px; }
+@media (max-width: 575.98px) {
+    .sales-chart-wrap { height: 240px; }
+}
+/* Centred on the plot area (not the whole canvas): the chart's centerEmptyBox plugin sets left/top
+   from chart.chartArea; 50%/50% is only the starting point before the chart has laid out. */
+.sales-chart-empty {
+    position: absolute; left: 50%; top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+.sales-chart-empty .box {
+    background: #fff; border: 1px solid #E8E5DC; border-radius: 10px;
+    padding: 12px 18px; text-align: center; font-size: 13px; font-weight: 400; color: #5C6152;
+    box-shadow: 0 1px 3px rgba(0,0,0,.05);
+}
+.sales-chart-empty .box strong { display: block; color: #1f2617; font-size: 14px; font-weight: 500; }
 </style>
 
-<div class="page-wrap">
+<div class="page-wrap dash-page">
 
-    <?php $needs = (int) ($reorderSummary['needs'] ?? 0); $onOrder = (int) ($reorderSummary['on_order'] ?? 0); ?>
+    <?php
+        $needs      = (int) ($reorderSummary['needs'] ?? 0);
+        $onOrder    = (int) ($reorderSummary['on_order'] ?? 0);
+        $outOfStock = (int) ($reorderSummary['out_of_stock'] ?? 0);
+        $atRop      = (int) ($reorderSummary['at_reorder_point'] ?? 0);
+    ?>
     <?php if ($needs > 0 || $onOrder > 0): ?>
-    <div class="dash-alert">
+    <?php
+        if ($needs > 0) {
+            $parts = [];
+            if ($outOfStock > 0) { $parts[] = $outOfStock . ' out of stock'; }
+            if ($atRop > 0)      { $parts[] = $atRop . ' at reorder point'; }
+            if ($onOrder > 0)    { $parts[] = $onOrder . ' already ordered'; }
+            $bannerTitle = $needs . ' item' . ($needs === 1 ? '' : 's') . ' need' . ($needs === 1 ? 's' : '') . ' reordering';
+            $bannerSub   = implode(' · ', $parts);
+            $bannerClass = $outOfStock > 0 ? 'dash-alert--urgent' : '';
+        } else {
+            // Everything below its reorder point is already on order: nothing to do but wait.
+            $bannerTitle = 'No items need reordering';
+            $bannerSub   = $onOrder === 1
+                ? '1 item below its reorder point is already on order.'
+                : $onOrder . ' items below their reorder point are already on order.';
+            $bannerClass = 'dash-alert--calm';
+        }
+    ?>
+    <div class="dash-alert <?= $bannerClass ?>">
         <div class="d-flex align-items-center gap-3">
-            <span class="icon"><i class="bi bi-exclamation-triangle"></i></span>
+            <span class="icon" aria-hidden="true"><i class="bi <?= $needs > 0 ? 'bi-exclamation-triangle' : 'bi-truck' ?>"></i></span>
             <div>
-                <div class="title"><?= $needs ?> item<?= $needs === 1 ? '' : 's' ?> need<?= $needs === 1 ? 's' : '' ?> reordering &middot; <?= $onOrder ?> on order</div>
-                <div class="sub"><?= $needs > 0 ? 'Immediate restocking recommended' : 'Everything below its reorder point is already on order' ?></div>
+                <div class="title"><?= esc($bannerTitle) ?></div>
+                <div class="sub"><?= esc($bannerSub) ?></div>
             </div>
         </div>
-        <a href="<?= site_url('admin/reorder-alerts') ?>" class="btn btn-maroon">Review Alerts</a>
+        <a href="<?= site_url('admin/reorder-alerts') ?>" class="btn dash-alert-btn<?= $needs > 0 ? '' : ' dash-alert-btn--outline' ?>">Review Alerts</a>
     </div>
     <?php endif; ?>
 
     <?php
-        $salesTrendPct  = $salesTrendPct ?? '0%';
-        $salesTrendUp   = strpos($salesTrendPct, '-') !== 0;
-        $salesTrendAbs  = ltrim($salesTrendPct, '-');
+        $monthPill  = $monthPill ?? ['tone' => 'same', 'text' => 'No sales yet this month', 'note' => ''];
+        $stockValue = (int) round((float) ($totalStock ?? 0));
+        // The number counts up (count-up.js reads data-count); screen readers get the final figure once.
+        $number = static fn (float $v, string $prefix = '') => '<span data-count="' . (int) round($v) . '"' . ($prefix !== '' ? ' data-prefix="' . $prefix . '"' : '') . ' aria-hidden="true">' . $prefix . number_format($v, 0) . '</span>'
+            . '<span class="visually-hidden">' . $prefix . number_format($v, 0) . '</span>';
     ?>
     <div class="row g-3 mb-3">
-        <div class="col-md-4">
+        <div class="col-md-6 col-xl-3">
             <a href="<?= site_url('admin/inventory') ?>" class="dash-stat">
-                <span class="icon"><i class="bi bi-box-seam"></i></span>
-                <div>
-                    <div class="label">Total Stock on hand</div>
-                    <div class="value" data-count="<?= (int) round((float) ($totalStock ?? 0)) ?>" aria-hidden="true"><?= number_format($totalStock ?? 0) ?></div>
-                    <span class="visually-hidden"><?= number_format($totalStock ?? 0) ?></span>
-                </div>
-                <div class="trend">
-                    <span class="pct">▲ <?= esc($stockTrendPct ?? '0%') ?></span><br>this week
-                </div>
+                <div class="label">Total Stock on Hand</div>
+                <div class="value"><?= $number($stockValue) ?><span class="unit">unit<?= $stockValue === 1 ? '' : 's' ?></span></div>
             </a>
         </div>
-        <div class="col-md-4">
+        <div class="col-md-6 col-xl-3">
             <a href="<?= site_url('admin/sales') . '?tab=receipts' ?>" class="dash-stat">
-                <span class="icon"><i class="bi bi-cash-coin"></i></span>
-                <div>
-                    <div class="label">Sales Today</div>
-                    <div class="value" data-count="<?= (int) round((float) ($salesToday ?? 0)) ?>" data-prefix="₱" aria-hidden="true">₱<?= number_format($salesToday ?? 0, 0) ?></div>
-                    <span class="visually-hidden">₱<?= number_format($salesToday ?? 0, 0) ?></span>
-                </div>
-                <div class="trend">
-                    <span class="pct <?= $salesTrendUp ? '' : 'down' ?>"><?= $salesTrendUp ? '▲' : '▼' ?> <?= esc($salesTrendAbs) ?></span><br>vs yesterday
-                </div>
+                <div class="label">Sales Today</div>
+                <div class="value"><?= $number((float) ($salesToday ?? 0), '₱') ?></div>
             </a>
         </div>
-        <div class="col-md-4">
+        <div class="col-md-6 col-xl-3">
             <a href="<?= site_url('admin/sales') . '?tab=receipts&date=' . date('Y-m-d', strtotime('-1 day')) ?>" class="dash-stat">
-                <span class="icon"><i class="bi bi-calendar2-minus"></i></span>
-                <div>
-                    <div class="label">Sales Yesterday</div>
-                    <div class="value" data-count="<?= (int) round((float) ($salesYesterday ?? 0)) ?>" data-prefix="₱" aria-hidden="true">₱<?= number_format($salesYesterday ?? 0, 0) ?></div>
-                    <span class="visually-hidden">₱<?= number_format($salesYesterday ?? 0, 0) ?></span>
-                </div>
+                <div class="label">Sales Yesterday</div>
+                <div class="value"><?= $number((float) ($salesYesterday ?? 0), '₱') ?></div>
             </a>
+        </div>
+        <div class="col-md-6 col-xl-3">
+            <div class="dash-stat" title="<?= esc($monthRange ?? '', 'attr') ?>">
+                <div class="label">This Month</div>
+                <div class="value"><?= $number((float) ($monthTotal ?? 0), '₱') ?></div>
+                <div class="foot">
+                    <span class="dash-pill <?= esc($monthPill['tone'], 'attr') ?>"><?= esc($monthPill['text']) ?></span>
+                    <?php if (($monthPill['note'] ?? '') !== ''): ?><span><?= esc($monthPill['note']) ?></span><?php endif; ?>
+                </div>
+            </div>
         </div>
     </div>
 
+    <?php
+        $weekTotal     = array_sum(array_map('floatval', $weekData ?? []));
+        $lastWeekTotal = array_sum(array_map('floatval', $lastWeekData ?? []));
+    ?>
     <div class="chart-card mb-3">
-        <h6>Weekly Sales Trend</h6>
+        <div class="chart-head">
+            <h2>Sales, last 7 days</h2>
+            <div class="chart-legend" id="weeklySalesLegend" aria-label="Show or hide a line">
+                <button type="button" data-dataset="0" aria-pressed="true"><span class="swatch solid" aria-hidden="true"></span><span class="text">Last 7 days</span></button>
+                <button type="button" data-dataset="1" aria-pressed="true"><span class="swatch dashed" aria-hidden="true"></span><span class="text">Previous 7 days</span></button>
+            </div>
+        </div>
         <div class="sales-chart-wrap">
-            <canvas id="weeklySalesChart" height="80"></canvas>
-            <?php if (array_sum(array_map('floatval', $weekData ?? [])) == 0): ?>
-                <p class="sales-chart-empty">No sales this week.</p>
+            <canvas id="weeklySalesChart"></canvas>
+            <?php if ($weekTotal == 0): ?>
+                <div class="sales-chart-empty">
+                    <div class="box">
+                        <strong>No sales in the last 7 days</strong>
+                        <?= $lastWeekTotal > 0
+                            ? 'Previous 7 days: ₱' . number_format($lastWeekTotal, 0)
+                            : 'None in the previous 7 days either.' ?>
+                    </div>
+                </div>
             <?php endif; ?>
         </div>
     </div>
@@ -145,30 +244,46 @@ a.dash-stat:hover { box-shadow: 0 2px 8px rgba(31, 38, 23, .08); cursor: pointer
 <script src="/assets/js/count-up.js"></script>
 <script src="/assets/js/chart-reveal.js"></script>
 <script>
-const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-// Weekly Sales Trend: revealed left to right by revealPlugin
+// Sales, last 7 days: revealed left to right by revealPlugin
 // (assets/js/chart-reveal.js), not Chart.js's per-point animation.
 const weekPoints = <?= json_encode(array_values($weekData ?? [0, 0, 0, 0, 0, 0, 0])) ?>;
-const peso = value => '₱' + Number(value).toLocaleString('en-PH');
+const weekDates = <?= json_encode(array_values($weekDates ?? [])) ?>;
+const lastWeekDates = <?= json_encode(array_values($lastWeekDates ?? [])) ?>;
+const peso = value => '₱' + Number(value).toLocaleString('en-PH', { maximumFractionDigits: 0 });
+const isToday = ctx => ctx.index === ctx.chart.data.labels.length - 1;
 
-new Chart(document.getElementById('weeklySalesChart'), {
+// Keeps the empty-week box (.sales-chart-empty) on the middle of the plot area. It only sets CSS on the
+// box (no chart update, so no redraw loop); afterLayout runs again whenever the chart resizes.
+const centerEmptyBox = {
+    id: 'centerEmptyBox',
+    afterLayout(chart) {
+        const box = chart.canvas.parentNode.querySelector('.sales-chart-empty');
+        const a   = chart.chartArea;
+        if (! box || ! a) return;
+        box.style.left = ((a.left + a.right) / 2) + 'px';
+        box.style.top  = ((a.top + a.bottom) / 2) + 'px';
+    }
+};
+
+const weeklySalesChart = new Chart(document.getElementById('weeklySalesChart'), {
     type: 'line',
     data: {
         labels: <?= json_encode($weekLabels ?? ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']) ?>,
         datasets: [
             {
-                label: 'This Week',
+                label: 'Last 7 days',
                 data: weekPoints,
                 borderColor: '#3d5230',
+                borderWidth: 3,
                 backgroundColor: 'transparent',
                 tension: 0.3,
                 pointRadius: 2
             },
             {
-                label: 'Last Week',
-                data: <?= json_encode($lastWeekData ?? [0,0,0,0,0,0,0]) ?>,
-                borderColor: '#b9b6ae',
+                label: 'Previous 7 days',
+                data: <?= json_encode(array_values($lastWeekData ?? [0,0,0,0,0,0,0])) ?>,
+                borderColor: '#9C998F',
+                borderWidth: 2,
                 borderDash: [5, 5],
                 backgroundColor: 'transparent',
                 tension: 0.3,
@@ -178,20 +293,56 @@ new Chart(document.getElementById('weeklySalesChart'), {
     },
     options: {
         animation: false, // the left-to-right reveal plugin does the opening animation
+        maintainAspectRatio: false, // fills .sales-chart-wrap (fixed height), width follows the card
+        // A little room so today's point and its hover dot are never clipped at the right edge.
+        layout: { padding: { right: 8 } },
+        interaction: { mode: 'index', intersect: false },
         plugins: {
-            legend: { position: 'top', align: 'start', labels: { boxWidth: 24 } },
-            tooltip: { callbacks: { label: ctx => `${ctx.dataset.label}: ${peso(ctx.parsed.y)}` } }
+            legend: { display: false }, // the HTML legend beside the title (#weeklySalesLegend)
+            tooltip: {
+                callbacks: {
+                    // The title is the Last 7 days date; the previous line names its own date.
+                    title: items => items.length ? (weekDates[items[0].dataIndex] ?? items[0].label) : '',
+                    label: ctx => ctx.datasetIndex === 1 && lastWeekDates[ctx.dataIndex]
+                        ? `${ctx.dataset.label} (${lastWeekDates[ctx.dataIndex]}): ${peso(ctx.parsed.y)}`
+                        : `${ctx.dataset.label}: ${peso(ctx.parsed.y)}`
+                }
+            }
         },
         scales: {
-            // Never below zero; at least ₱1,000 tall so an empty week isn't a squashed line.
-            y: { min: 0, suggestedMax: 1000, grid: { color: '#eee' }, ticks: { callback: peso } },
-            x: { grid: { display: false } }
+            // Never below zero; at least ₱1,000 tall so an empty week isn't a squashed line. Whole pesos, about 5 ticks.
+            y: { min: 0, suggestedMax: 1000, grid: { color: '#eee' }, ticks: { maxTicksLimit: 6, precision: 0, callback: peso, color: '#6B6F63', font: { size: 12 } } },
+            // Today (the last label) dark and semibold; the other days muted.
+            // align 'inner': the last label ends at its point instead of being centred on it, so Chart.js
+            // no longer reserves half of "Sun · today" as an empty strip right of the plot (the first
+            // label starts at its point; the others stay centred).
+            x: {
+                grid: { display: false },
+                ticks: {
+                    align: 'inner',
+                    color: ctx => isToday(ctx) ? '#1f2617' : '#6B6F63',
+                    font: ctx => ({ size: 13, weight: isToday(ctx) ? '600' : '400' })
+                }
+            }
         }
     },
-    plugins: [revealPlugin]
+    plugins: [revealPlugin, centerEmptyBox]
 });
 
-initCountUp('.dash-stat .value');
+// Legend buttons hide/show their line; the last line showing can't be hidden.
+document.querySelectorAll('#weeklySalesLegend button').forEach(button => {
+    button.addEventListener('click', () => {
+        const index   = Number(button.dataset.dataset);
+        const visible = weeklySalesChart.isDatasetVisible(index);
+        const shown   = weeklySalesChart.data.datasets.filter((_, i) => weeklySalesChart.isDatasetVisible(i)).length;
+        if (visible && shown <= 1) return;
+        weeklySalesChart.setDatasetVisibility(index, ! visible);
+        weeklySalesChart.update();
+        button.setAttribute('aria-pressed', String(! visible));
+    });
+});
+
+initCountUp('.dash-stat [data-count]');
 </script>
 
 <?= $this->endSection() ?>

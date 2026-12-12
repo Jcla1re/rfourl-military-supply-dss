@@ -4,6 +4,7 @@
 namespace App\Controllers\Admin;
 
 use App\Controllers\BaseController;
+use App\Libraries\DashboardStats;
 use App\Libraries\DssRunner;
 use App\Models\ProductModel;
 use App\Models\ReorderAlertModel;
@@ -35,11 +36,19 @@ class DashboardController extends BaseController
         $weekly     = $salesTransactionModel->weeklyTotals();
         $lastWeekly = $salesTransactionModel->lastWeekTotals();
 
+        // Last label is today: "Sun · today". Tooltip dates: each line shows its own day.
+        if ($weekly['labels'] !== []) {
+            $weekly['labels'][count($weekly['labels']) - 1] .= ' · today';
+        }
+        $weekDates = DashboardStats::rollingWeekDates();
+
         $salesToday     = $salesTransactionModel->totalForToday();
         $salesYesterday = $salesTransactionModel->totalForDate(date('Y-m-d', strtotime('-1 day')));
-        $salesTrendPct  = $salesYesterday > 0
-            ? round((($salesToday - $salesYesterday) / $salesYesterday) * 100) . '%'
-            : '0%';
+
+        // This Month: the 1st → today vs the same days last month (all sales that are not voided, as the other cards).
+        $month          = DashboardStats::monthToDate(date('Y-m-d'));
+        $monthTotal     = $salesTransactionModel->totalInRange($month['from'], $month['to']);
+        $lastMonthTotal = $salesTransactionModel->totalInRange($month['prev_from'], $month['prev_to']);
 
         // Same per-category row counts as the Inventory tabs.
         $categoryCounts = $productModel->countRowsByCategory();
@@ -54,11 +63,14 @@ class DashboardController extends BaseController
             'reorderSummary' => $productModel->reorderSummary(),
             'salesToday'     => $salesToday,
             'salesYesterday' => $salesYesterday,
+            'monthTotal'     => $monthTotal,
+            'monthPill'      => DashboardStats::vsLastMonth($monthTotal, $lastMonthTotal),
+            'monthRange'     => $month['label'],
             'weekLabels'     => $weekly['labels'],
             'weekData'       => $weekly['data'],
             'lastWeekData'   => $lastWeekly['data'],
-            'stockTrendPct'  => '0%',
-            'salesTrendPct'  => $salesTrendPct,
+            'weekDates'      => $weekDates['current'],
+            'lastWeekDates'  => $weekDates['previous'],
             'seasonLabels'   => array_keys($categoryCounts),
             'seasonData'     => array_values($categoryCounts),
             'topProducts'    => array_map(

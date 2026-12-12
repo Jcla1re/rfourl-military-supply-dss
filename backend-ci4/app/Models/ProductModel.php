@@ -522,17 +522,36 @@ class ProductModel extends Model
      * Items whose worst size needs reordering, split into those that still
      * need action and those already on order (pending delivery).
      *
-     * @return array{needs: int, on_order: int}
+     * The "needs" items are split again, per item, for the dashboard banner:
+     *   out_of_stock     = a size that needs reordering and is NOT on order has nothing on hand
+     *   at_reorder_point = every such size still has stock (at or below its reorder point)
+     * so out_of_stock + at_reorder_point always equals needs.
+     *
+     * @return array{needs: int, on_order: int, out_of_stock: int, at_reorder_point: int}
      */
     public function reorderSummary(?array $products = null): array
     {
         $products ??= $this->where('is_active', 1)->findAll();
 
-        $summary = ['needs' => 0, 'on_order' => 0];
+        $summary = ['needs' => 0, 'on_order' => 0, 'out_of_stock' => 0, 'at_reorder_point' => 0];
         foreach ($this->groupRows($products) as $group) {
-            if ($group['status']['label'] === 'Reorder Now') {
-                $summary[$group['on_order'] ? 'on_order' : 'needs']++;
+            if ($group['status']['label'] !== 'Reorder Now') {
+                continue;
             }
+            if ($group['on_order']) {
+                $summary['on_order']++;
+                continue;
+            }
+            $summary['needs']++;
+
+            $empty = false;
+            foreach ($group['variants'] as $v) {
+                if ($v['status']['label'] === 'Reorder Now' && empty($v['open_so']) && (int) $v['current_stock'] <= 0) {
+                    $empty = true;
+                    break;
+                }
+            }
+            $summary[$empty ? 'out_of_stock' : 'at_reorder_point']++;
         }
 
         return $summary;
@@ -553,7 +572,9 @@ class ProductModel extends Model
     {
         $products ??= $this->where('is_active', 1)->findAll();
 
-        $summary = $this->reorderSummary($products);
+        // Only the two keys this page has always used (reorderSummary() has more, for the dashboard).
+        $all     = $this->reorderSummary($products);
+        $summary = ['needs' => $all['needs'], 'on_order' => $all['on_order']];
         $sizes   = 0;
         $atZero  = 0;
         foreach ($products as $p) {

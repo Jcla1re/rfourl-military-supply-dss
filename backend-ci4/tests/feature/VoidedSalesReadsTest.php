@@ -100,6 +100,11 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
         $this->assertSame(2, $sales->countForDate($this->today));
         $this->assertSame(2, $sales->countForMonth(date('Y-m')));
         $this->assertSame(2, $sales->countInRange($this->today, $this->today));
+        // The Owner dashboard's This Month card.
+        $this->assertSame(490.0, $sales->totalInRange($this->today, $this->today));
+        $this->assertSame(490.0, $sales->totalInRange(date('Y-m-01'), $this->today));
+        $yesterday = date('Y-m-d', strtotime('-1 day'));
+        $this->assertSame(0.0, $sales->totalInRange($yesterday, $yesterday), 'The end day is included, the next day is not.');
         $this->assertSame(490.0, (float) array_sum($sales->weeklyTotals()['data']));
         $this->assertNotContains('1003', array_column($sales->recent(10), 'receipt_no'));
         $this->assertSame($this->today . ' 00:00:05', $sales->lastSaleDate());
