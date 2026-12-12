@@ -7,8 +7,8 @@ use Config\Services;
 use Tests\Support\ReorderFixture;
 
 /**
- * The decluttered Owner and Staff pages (view-only changes): the Owner dashboard keeps the banner, three
- * stat cards and Weekly Sales Trend; Items by Category and Top Sellers moved to Trend Analysis > Products;
+ * The decluttered Owner and Staff pages (view-only changes): the Owner dashboard keeps the banner, four
+ * stat cards and the "Sales, last 7 days" chart; Items by Category and Top Sellers moved to Trend Analysis > Products;
  * Trend Analysis has ?tab= tabs; Inventory shows six columns with the rest in an expandable row; the
  * Procurement Report is tested in ProcurementReportTest; Staff dashboard
  * lists show three rows and a "View all" link. Runs on the in-memory 'tests' database.
@@ -105,30 +105,351 @@ final class DeclutteredPagesTest extends CIUnitTestCase
      * The dashboard view with the controller's data. (The controller's weekly-recalculation check uses MySQL's
      * NOW() - INTERVAL, which the SQLite test database can't run, so the view is rendered with its data directly.)
      */
-    private function dashboard(): string
+    private function dashboard(array $override = []): string
     {
         $_SESSION = ['isLoggedIn' => true, 'role' => 'Admin', 'user_id' => $this->ownerId, 'username' => 'owner1', 'full_name' => 'Owner One', 'last_activity' => time()];
 
-        return view('admin/dashboard', [
+        return view('admin/dashboard', $override + [
             'title' => 'Dashboard', 'pageTitle' => 'Dashboard', 'active' => 'dashboard', 'totalStock' => 30,
-            'reorderSummary' => ['needs' => 1, 'on_order' => 0], 'salesToday' => 180, 'salesYesterday' => 90,
-            'weekLabels' => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], 'weekData' => [0, 0, 0, 0, 0, 90, 90], 'lastWeekData' => [0, 0, 0, 0, 0, 0, 0],
-            'stockTrendPct' => '0%', 'salesTrendPct' => '100%',
+            'reorderSummary' => ['needs' => 1, 'on_order' => 0, 'out_of_stock' => 0, 'at_reorder_point' => 1], 'salesToday' => 180, 'salesYesterday' => 90,
+            'monthTotal' => 900, 'monthPill' => \App\Libraries\DashboardStats::vsLastMonth(900, 600), 'monthRange' => 'Dec 1–13 vs Nov 1–13', 'monthFrom' => '2026-12-01', 'monthTo' => '2026-12-13',
+            'weekLabels' => ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun · today'], 'weekData' => [0, 0, 0, 0, 0, 90, 90], 'lastWeekData' => [0, 0, 0, 0, 0, 0, 0],
+            'weekDates' => [], 'lastWeekDates' => [],
             'seasonLabels' => ['Clothes'], 'seasonData' => [2], 'topProducts' => [['item_name' => 'Whistle', 'units_sold' => 4]],
         ]);
     }
 
-    public function testTheOwnerDashboardKeepsTheBannerThreeStatCardsAndWeeklySalesTrend(): void
+    public function testTheOwnerDashboardKeepsTheBannerFourStatCardsAndTheSalesChart(): void
     {
         $html = $this->dashboard();
         $x    = $this->html($html);
 
         $this->assertStringContainsString('1 item needs reordering', $html, 'The alert banner.');
-        $this->assertSame(3, $x->query('//*[contains(@class,"dash-stat")]')->length, 'Three stat cards.');
-        $this->assertSame(['Total Stock on hand', 'Sales Today', 'Sales Yesterday'], array_map(static fn ($n) => trim($n->textContent), iterator_to_array($x->query('//*[contains(@class,"dash-stat")]//*[contains(@class,"label")]'))));
-        $this->assertStringContainsString('Weekly Sales Trend', $html);
+        $this->assertSame(4, $x->query('//*[contains(concat(" ",@class," ")," dash-stat ")]')->length, 'Four stat cards.');
+        $this->assertSame(['Total Stock on Hand', 'Sales Today', 'Sales Yesterday', 'This Month'], array_map(static fn ($n) => trim($n->textContent), iterator_to_array($x->query('//*[contains(@class,"dash-stat")]//*[contains(@class,"label")]'))));
+        $this->assertStringContainsString('Sales, last 7 days', $html);
+        $this->assertStringNotContainsString('Weekly Sales Trend', $html);
         $this->assertNotNull($x->query('//canvas[@id="weeklySalesChart"]')->item(0));
         $this->assertSame(1, $x->query('//canvas')->length, 'Only the weekly chart is left on the page.');
+        // Every card number counts up (count-up.js reads data-count).
+        $this->assertSame(4, $x->query('//*[contains(@class,"dash-stat")]//*[@data-count]')->length);
+        $this->assertSame('Dec 1–13 vs Nov 1–13', $x->query('//*[contains(@class,"dash-stat")][@title]')->item(0)->getAttribute('title'), 'This Month names the compared dates.');
+        $this->assertStringContainsString('▲ 50%', $html, 'This Month: 900 vs 600.');
+        $this->assertStringContainsString('vs ₱600 same days last month', $html);
+    }
+
+    public function testEveryStatCardIsALinkWithAChevron(): void
+    {
+        $x     = $this->html($this->dashboard());
+        $cards = $x->query('//*[contains(concat(" ",@class," ")," dash-stat ")]');
+        $this->assertSame(4, $cards->length);
+
+        $expected = [
+            'Total Stock on Hand' => '/admin/inventory',
+            'Sales Today'         => '/admin/sales?tab=receipts',
+            'Sales Yesterday'     => '/admin/sales?tab=receipts&date=' . date('Y-m-d', strtotime('-1 day')),
+            // Reports › Sales Journal for exactly the card's dates (same rules as the card: see VoidedSalesReadsTest).
+            'This Month'          => '/admin/reports?type=sales&from=2026-12-01&to=2026-12-13',
+        ];
+        foreach ($cards as $card) {
+            $label = trim($x->query('.//*[contains(@class,"label")]', $card)->item(0)->textContent);
+            $this->assertArrayHasKey($label, $expected);
+            $this->assertSame('a', $card->nodeName, "{$label} is a real link.");
+            $this->assertStringEndsWith($expected[$label], $card->getAttribute('href'), $label);
+            $this->assertFalse($card->hasAttribute('aria-label'), "{$label}: the label and number inside are what is read.");
+
+            $chev = $x->query('.//*[contains(concat(" ",@class," ")," chev ")]', $card);
+            $this->assertSame(1, $chev->length, "{$label} has one chevron.");
+            $this->assertSame('›', trim($chev->item(0)->textContent));
+            $this->assertSame('true', $chev->item(0)->getAttribute('aria-hidden'), 'The chevron is decoration.');
+        }
+        foreach ($cards as $card) {
+            $this->assertStringNotContainsString('trend-analysis', $card->getAttribute('href'), 'No card links to Sales & Demand Trends (it hides test sales).');
+        }
+
+        // Hover / focus styles.
+        preg_match('#<style>(.*?)</style>#s', (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php'), $style);
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+        $this->assertMatchesRegularExpression('/a\.dash-stat \.chev \{[^}]*font-size: 18px;[^}]*color: #8A8D7E;[^}]*transition: color \.15s ease, transform \.15s ease;/', $css);
+        $this->assertMatchesRegularExpression('/a\.dash-stat:hover \{ box-shadow: inset 0 0 0 1px #B5AF9E, 0 4px 14px rgba\(44, 58, 30, \.08\); cursor: pointer; \}/', $css);
+        $this->assertStringContainsString('a.dash-stat:hover .chev { color: #1F2617; transform: translateX(2px); }', $css);
+        $this->assertStringContainsString('a.dash-stat, a.dash-stat:hover, a.dash-stat:focus { color: inherit; text-decoration: none; }', $css);
+        $this->assertMatchesRegularExpression('/a\.dash-stat:focus-visible:not\(#focus-boost\) \{[^}]*rgba\(74, 103, 65, \.18\)/', $css, 'The page\'s green focus ring.');
+    }
+
+    public function testTheStatCardsHaveNoIcons(): void
+    {
+        $x = $this->html($this->dashboard());
+
+        // Like the Sales & Demand Trends summary cards: label, number, optional pill; no icon or tinted square.
+        $this->assertSame(0, $x->query('//*[contains(concat(" ",@class," ")," dash-stat ")]//i')->length);
+        $this->assertSame(0, $x->query('//*[contains(concat(" ",@class," ")," dash-stat ")]//*[contains(concat(" ",@class," ")," icon ")]')->length);
+        $source = (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php');
+        $this->assertStringNotContainsString('.dash-stat .icon', $source, 'The CSS only those icons used is gone.');
+        $this->assertStringNotContainsString('.dash-stat .head', $source);
+        // The label is the card's first row.
+        foreach ($x->query('//*[contains(concat(" ",@class," ")," dash-stat ")]') as $card) {
+            $first = $x->query('./*', $card)->item(0);
+            $this->assertSame('label', $first->getAttribute('class'));
+        }
+    }
+
+    public function testSalesTodayIsANumberOnly(): void
+    {
+        $x = $this->html($this->dashboard());
+
+        // A day still in progress against a whole yesterday is not a fair comparison: no pill, no "vs yesterday".
+        foreach (['Sales Today', 'Sales Yesterday'] as $label) {
+            $card = $x->query('//*[contains(concat(" ",@class," ")," dash-stat ")][.//*[contains(@class,"label")][normalize-space()="' . $label . '"]]')->item(0);
+            $this->assertNotNull($card, $label);
+            $this->assertSame(0, $x->query('.//*[contains(@class,"dash-pill")]', $card)->length, $label);
+            $this->assertStringNotContainsString('vs yesterday', $card->textContent, $label);
+        }
+        $this->assertStringNotContainsString('vs yesterday', (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php'));
+    }
+
+    /** The This Month card's pill and the line beside it ('' when there is none). */
+    private function monthFoot(float $thisMonth, float $lastMonth): array
+    {
+        $x    = $this->html($this->dashboard(['monthTotal' => $thisMonth, 'monthPill' => \App\Libraries\DashboardStats::vsLastMonth($thisMonth, $lastMonth)]));
+        $foot = $x->query('//*[contains(@class,"dash-stat")][@title]//*[contains(@class,"foot")]')->item(0);
+        $pill = $x->query('.//*[contains(@class,"dash-pill")]', $foot)->item(0);
+
+        return [
+            'pill' => trim($pill->textContent),
+            'tone' => trim(str_replace('dash-pill', '', $pill->getAttribute('class'))),
+            'note' => trim(str_replace($pill->textContent, '', $foot->textContent)),
+        ];
+    }
+
+    public function testThisMonthCardRules(): void
+    {
+        $this->assertSame(['pill' => 'No sales yet this month', 'tone' => 'same', 'note' => ''], $this->monthFoot(0, 530), 'Never ▼100%.');
+        $this->assertSame(['pill' => '—', 'tone' => 'same', 'note' => 'No sales same days last month'], $this->monthFoot(400, 0));
+        $this->assertSame(['pill' => 'Same as last month', 'tone' => 'same', 'note' => ''], $this->monthFoot(530, 530));
+        $this->assertSame(['pill' => '▲ 50%', 'tone' => 'up', 'note' => 'vs ₱600 same days last month'], $this->monthFoot(900, 600));
+        $this->assertSame(['pill' => '▼ 25%', 'tone' => 'down', 'note' => 'vs ₱800 same days last month'], $this->monthFoot(600, 800));
+    }
+
+    public function testTheChartHasItsOwnLegendWithTwoToggleButtons(): void
+    {
+        $html = $this->dashboard();
+        $x    = $this->html($html);
+
+        $buttons = $x->query('//*[@id="weeklySalesLegend"]//button');
+        $this->assertSame(2, $buttons->length);
+        $this->assertSame(['Last 7 days', 'Previous 7 days'], array_map(static fn ($b) => trim($b->textContent), iterator_to_array($buttons)));
+        foreach ($buttons as $i => $b) {
+            $this->assertSame('button', $b->getAttribute('type'));
+            $this->assertSame('true', $b->getAttribute('aria-pressed'));
+            $this->assertSame((string) $i, $b->getAttribute('data-dataset'));
+        }
+        $this->assertSame(1, $x->query('//*[@id="weeklySalesLegend"]//*[contains(@class,"swatch") and contains(@class,"dashed")]')->length, 'Previous 7 days has a dashed sample.');
+        $this->assertStringContainsString('legend: { display: false }', $html, 'The Chart.js legend is off.');
+        $this->assertStringContainsString('setDatasetVisibility', $html);
+        $this->assertSame('Sales, last 7 days', trim($x->query('//*[contains(@class,"chart-head")]/h2')->item(0)->textContent), 'Title and legend share one row.');
+    }
+
+    public function testTheBannerBreaksTheItemsDownAndDropsOnOrderFromTheTitle(): void
+    {
+        $html = $this->dashboard(['reorderSummary' => ['needs' => 77, 'on_order' => 1, 'out_of_stock' => 30, 'at_reorder_point' => 47]]);
+        $sub  = trim($this->html($html)->query('//*[contains(@class,"dash-alert")]//*[contains(@class,"sub")]')->item(0)->textContent);
+
+        $this->assertStringContainsString('77 items need reordering', $html);
+        $this->assertStringNotContainsString('on order</div>', $html, 'On order moved to the breakdown line.');
+        $this->assertSame('30 out of stock · 47 at reorder point · 1 already ordered', $sub);
+        $this->assertStringNotContainsString('Immediate restocking recommended', $html);
+
+        // A zero part is left out.
+        $sub = trim($this->html($this->dashboard(['reorderSummary' => ['needs' => 2, 'on_order' => 0, 'out_of_stock' => 0, 'at_reorder_point' => 2]]))
+            ->query('//*[contains(@class,"dash-alert")]//*[contains(@class,"sub")]')->item(0)->textContent);
+        $this->assertSame('2 at reorder point', trim($sub));
+
+        // Nothing at all: no banner.
+        $none = $this->html($this->dashboard(['reorderSummary' => ['needs' => 0, 'on_order' => 0, 'out_of_stock' => 0, 'at_reorder_point' => 0]]));
+        $this->assertSame(0, $none->query('//*[contains(concat(" ",@class," ")," dash-alert ")]')->length);
+    }
+
+    /** The banner element for a reorder summary. */
+    private function banner(int $needs, int $onOrder, int $out, int $atRop): ?\DOMElement
+    {
+        $x = $this->html($this->dashboard(['reorderSummary' => ['needs' => $needs, 'on_order' => $onOrder, 'out_of_stock' => $out, 'at_reorder_point' => $atRop]]));
+
+        return $x->query('//*[contains(concat(" ",@class," ")," dash-alert ")]')->item(0);
+    }
+
+    private function bannerText(\DOMElement $banner, string $class): string
+    {
+        return trim((new \DOMXPath($banner->ownerDocument))->query('.//*[contains(@class,"' . $class . '")]', $banner)->item(0)->textContent);
+    }
+
+    public function testOnlyOnOrderItemsGiveACalmBanner(): void
+    {
+        $one = $this->banner(0, 1, 0, 0);
+        $this->assertSame('No items need reordering', $this->bannerText($one, 'title'));
+        $this->assertSame('1 item below its reorder point is already on order.', $this->bannerText($one, 'sub'));
+        $this->assertStringContainsString('dash-alert--calm', $one->getAttribute('class'));
+        $this->assertStringNotContainsString('dash-alert--urgent', $one->getAttribute('class'), 'No glow.');
+        $this->assertStringContainsString('Review Alerts', $one->textContent);
+
+        $many = $this->banner(0, 3, 0, 0);
+        $this->assertSame('3 items below their reorder point are already on order.', $this->bannerText($many, 'sub'));
+        $this->assertStringNotContainsString('dash-alert--urgent', $many->getAttribute('class'));
+    }
+
+    public function testTheBannerGlowsOnlyWhenSomethingIsOutOfStock(): void
+    {
+        $this->assertStringContainsString('dash-alert--urgent', $this->banner(5, 0, 2, 3)->getAttribute('class'));
+        $this->assertStringContainsString('dash-alert--urgent', $this->banner(1, 1, 1, 0)->getAttribute('class'));
+
+        $static = $this->banner(4, 1, 0, 4);
+        $this->assertStringNotContainsString('dash-alert--urgent', $static->getAttribute('class'), 'Needs reordering, nothing out of stock: red, still.');
+        $this->assertStringNotContainsString('dash-alert--calm', $static->getAttribute('class'));
+
+        // The glow is the card's only motion, slow, and off for reduced motion.
+        $source = (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php');
+        $this->assertMatchesRegularExpression('/\.dash-alert--urgent\s*\{\s*animation:\s*dashAlertBreathe 2\.4s ease-in-out infinite;/', $source);
+        $this->assertStringNotContainsString('3.2s', $source);
+        $this->assertMatchesRegularExpression('/prefers-reduced-motion: reduce\)\s*\{\s*\.dash-alert--urgent\s*\{\s*animation:\s*none;/', $source);
+        preg_match('#<style>(.*?)</style>#s', $source, $style);
+        $this->assertSame(2, substr_count($style[1], 'animation:'), 'Only the banner card animates (plus its reduced-motion "none"); the icon is still.');
+    }
+
+    /** The Review Alerts link inside a banner. */
+    private function reviewButton(\DOMElement $banner): \DOMElement
+    {
+        return (new \DOMXPath($banner->ownerDocument))->query('.//a[normalize-space()="Review Alerts"]', $banner)->item(0);
+    }
+
+    public function testRedBannersUseTheSolidRedButtonAndTheCalmBannerAnOutline(): void
+    {
+        foreach (['out of stock' => [5, 0, 2, 3], 'at reorder point' => [4, 1, 0, 4]] as $state => $summary) {
+            $class = $this->reviewButton($this->banner(...$summary))->getAttribute('class');
+            $this->assertMatchesRegularExpression('/\bdash-alert-btn\b/', $class, $state);
+            $this->assertStringNotContainsString('dash-alert-btn--outline', $class, $state);
+            $this->assertStringNotContainsString('btn-maroon', $class, $state);
+        }
+
+        $calm = $this->reviewButton($this->banner(0, 1, 0, 0));
+        $this->assertStringContainsString('dash-alert-btn--outline', $calm->getAttribute('class'));
+        $this->assertSame('Review Alerts', trim($calm->textContent), 'Same label, no arrow icon.');
+        $this->assertSame(0, $calm->getElementsByTagName('i')->length);
+
+        // The colours behind those classes.
+        preg_match('#<style>(.*?)</style>#s', (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php'), $style);
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+        $this->assertMatchesRegularExpression('/\.dash-alert-btn \{[^}]*--bs-btn-bg: #C0392B;[^}]*--bs-btn-color: #fff;[^}]*--bs-btn-hover-bg: #A93226;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert-btn--outline \{[^}]*--bs-btn-bg: #fff;[^}]*--bs-btn-color: #1F2617;[^}]*--bs-btn-border-color: #B5AF9E;[^}]*--bs-btn-hover-bg: #F5F3EE;[^}]*--bs-btn-hover-border-color: #8A8D7E;/', $css);
+        $this->assertMatchesRegularExpression('/--bs-btn-border-width: 1\.5px;/', $css);
+        $this->assertStringContainsString('.dash-alert .dash-alert-btn:focus-visible', $css, 'A visible keyboard focus style.');
+    }
+
+    public function testBannerBorderAndTextSizes(): void
+    {
+        preg_match('#<style>(.*?)</style>#s', (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php'), $style);
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+
+        $this->assertMatchesRegularExpression('/\.dash-alert \{[^}]*border: 2px solid/', $css, '2px border in every state (the calm one only recolours it).');
+        $this->assertMatchesRegularExpression('/\.dash-alert--calm \{[^}]*border-color: #E2DFD6;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert--calm \.icon \{[^}]*background: #F5F3EE;[^}]*border-color: #E2DFD6;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert \.title \{[^}]*font-weight: 600;[^}]*font-size: 16px;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert \.sub \{[^}]*font-weight: 400;[^}]*font-size: 14px;/', $css);
+        // Card pills and the line beside them.
+        $this->assertMatchesRegularExpression('/\.dash-pill \{[^}]*font-size: 13px;[^}]*font-weight: 500;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-stat \.foot \{[^}]*font-size: 14px;[^}]*font-weight: 400;/', $css);
+    }
+
+    public function testTheBannerDoesNotAnimateOnEitherDashboard(): void
+    {
+        foreach (['admin/dashboard.php', 'staff/dashboard.php'] as $view) {
+            $source = (string) file_get_contents(APPPATH . 'Views/' . $view);
+            $this->assertStringNotContainsString('dashAlertPulse', $source, $view);
+            $this->assertStringNotContainsString('dashAlertGlow', $source, $view);
+        }
+    }
+
+    public function testTheStockCardHasNoMadeUpWeeklyChange(): void
+    {
+        $html = $this->dashboard();
+        $card = $this->html($html)->query('//*[contains(@class,"dash-stat")]')->item(0);
+
+        $this->assertStringContainsString('units', $card->textContent);
+        $this->assertStringNotContainsString('%', $card->textContent);
+        $this->assertStringNotContainsString('this week', $html);
+        $this->assertStringNotContainsString('stockTrendPct', (string) file_get_contents(APPPATH . 'Controllers/Admin/DashboardController.php'));
+        $this->assertStringNotContainsString('stockTrendPct', (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php'));
+    }
+
+    public function testTheEmptyBoxSitsOnThePlotAreaAndTheLastLabelLeavesNoStrip(): void
+    {
+        $source = (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php');
+        preg_match('#<style>(.*?)</style>#s', $source, $style);
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+
+        // CSS: placed by left/top (set from chart.chartArea), not stretched over the whole canvas; clicks pass through.
+        $this->assertMatchesRegularExpression('/\.sales-chart-empty \{[^}]*position: absolute; left: 50%; top: 50%;[^}]*transform: translate\(-50%, -50%\);[^}]*pointer-events: none;/', $css);
+        $this->assertDoesNotMatchRegularExpression('/\.sales-chart-empty \{[^}]*inset: 0/', $css);
+
+        // The plugin only moves the box: it reads chartArea and never redraws the chart (no update loop).
+        $this->assertSame(1, preg_match('/const centerEmptyBox = \{.*?\n\};/s', $source, $plugin));
+        $this->assertStringContainsString('afterLayout(chart)', $plugin[0]);
+        $this->assertStringContainsString('chart.chartArea', $plugin[0]);
+        $this->assertStringContainsString('box.style.left', $plugin[0]);
+        $this->assertStringContainsString('box.style.top', $plugin[0]);
+        $this->assertDoesNotMatchRegularExpression('/\.(update|render|draw|resize)\(/', $plugin[0]);
+        $this->assertStringContainsString('plugins: [revealPlugin, centerEmptyBox]', $source);
+
+        // The last x label ends at its point, so Chart.js doesn't reserve half of it as an empty strip.
+        $this->assertMatchesRegularExpression("/ticks: \{\s*align: 'inner',/", $source);
+        $this->assertStringContainsString('layout: { padding: { right: 8 } }', $source);
+    }
+
+    public function testThePageWidthComesFromTheWindowAndTheChartHasAFixedHeight(): void
+    {
+        $html   = $this->dashboard();
+        $x      = $this->html($html);
+        $source = (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php');
+        preg_match('#<style>(.*?)</style>#s', $source, $style);
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+
+        // Same fix as Sales & Demand Trends (.ta-page): the canvas can't hold the main panel wide after the sidebar opens.
+        $wrap = $x->query('//*[contains(concat(" ",@class," ")," page-wrap ")]')->item(0);
+        $this->assertNotNull($wrap);
+        $this->assertSame('page-wrap dash-page', $wrap->getAttribute('class'), 'The page\'s own block wrapper, as on Trends.');
+        $this->assertStringContainsString('.page-wrap.dash-page { contain: inline-size; }', $css);
+
+        // The chart box: fills the card's width, a fixed height (desktop 310px, 240px on phones), Chart.js fills it.
+        $this->assertMatchesRegularExpression('/\.sales-chart-wrap \{ position: relative; width: 100%; min-width: 0; height: 310px; \}/', $css);
+        $this->assertMatchesRegularExpression('/@media \(max-width: 575\.98px\) \{ \.sales-chart-wrap \{ height: 240px; \} \}/', $css);
+        $this->assertStringContainsString('maintainAspectRatio: false', $source);
+        $canvas = $x->query('//canvas[@id="weeklySalesChart"]')->item(0);
+        $this->assertFalse($canvas->hasAttribute('height'), 'No fixed aspect ratio from a height attribute.');
+        $this->assertSame('sales-chart-wrap', $canvas->parentNode->getAttribute('class'));
+
+        // About 12px more room between the title row and the chart (12px → 24px).
+        $this->assertMatchesRegularExpression('/\.chart-head \{[^}]*margin-bottom: 24px;/', $css);
+        // No resize observer of our own: Chart.js's own resize is enough once the page can shrink.
+        $this->assertStringNotContainsString('ResizeObserver', $source);
+    }
+
+    public function testAnEmptyWeekShowsTheBoxWithThePreviousWeek(): void
+    {
+        $empty = ['weekData' => [0, 0, 0, 0, 0, 0, 0]];
+
+        $html = $this->dashboard($empty + ['lastWeekData' => [0, 0, 1200, 0, 0, 0, 300]]);
+        $this->assertStringContainsString('No sales in the last 7 days', $html);
+        $this->assertStringContainsString('Previous 7 days: ₱1,500', $html);
+
+        $html = $this->dashboard($empty);
+        $this->assertStringContainsString('None in the previous 7 days either.', $html);
+
+        $this->assertStringNotContainsString('No sales in the last 7 days', $this->dashboard(), 'A week with sales has no box.');
+
+        // Line 1 14px medium (not semibold); line 2 13px regular, muted grey.
+        preg_match('#<style>(.*?)</style>#s', (string) file_get_contents(APPPATH . 'Views/admin/dashboard.php'), $style);
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+        $this->assertMatchesRegularExpression('/\.sales-chart-empty \.box strong \{[^}]*font-size: 14px;[^}]*font-weight: 500;/', $css);
+        $this->assertMatchesRegularExpression('/\.sales-chart-empty \.box \{[^}]*font-size: 13px;[^}]*font-weight: 400;[^}]*color: #5C6152;/', $css);
     }
 
     public function testItemsByCategoryAndTopSellersAreNoLongerOnTheOwnerDashboard(): void

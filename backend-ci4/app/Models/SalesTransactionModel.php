@@ -208,6 +208,21 @@ class SalesTransactionModel extends Model
             ->countAllResults();
     }
 
+    /**
+     * Sales value from $startDate through $endDate (Y-m-d, both days included), voided sales left out.
+     * sale_date is a date-time, so the upper bound is "before the next day".
+     */
+    public function totalInRange(string $startDate, string $endDate): float
+    {
+        $nextDay = (new \DateTimeImmutable($endDate))->modify('+1 day')->format('Y-m-d');
+
+        return (float) ($this->selectSum('total_amount')
+            ->where('sale_date >=', $startDate)
+            ->where('sale_date <', $nextDay)
+            ->where(self::notVoided(), null, false)
+            ->first()['total_amount'] ?? 0);
+    }
+
     /** The latest receipts, voided sales left out. */
     public function recent(int $limit = 20): array
     {

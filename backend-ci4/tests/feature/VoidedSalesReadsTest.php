@@ -100,6 +100,11 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
         $this->assertSame(2, $sales->countForDate($this->today));
         $this->assertSame(2, $sales->countForMonth(date('Y-m')));
         $this->assertSame(2, $sales->countInRange($this->today, $this->today));
+        // The Owner dashboard's This Month card.
+        $this->assertSame(490.0, $sales->totalInRange($this->today, $this->today));
+        $this->assertSame(490.0, $sales->totalInRange(date('Y-m-01'), $this->today));
+        $yesterday = date('Y-m-d', strtotime('-1 day'));
+        $this->assertSame(0.0, $sales->totalInRange($yesterday, $yesterday), 'The end day is included, the next day is not.');
         $this->assertSame(490.0, (float) array_sum($sales->weeklyTotals()['data']));
         $this->assertNotContains('1003', array_column($sales->recent(10), 'receipt_no'));
         $this->assertSame($this->today . ' 00:00:05', $sales->lastSaleDate());
@@ -195,6 +200,30 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
     }
 
     // ---------------------------------------------------------------- Reports (Sales Journal, Summary, CSV, PDF)
+
+    public function testTheDashboardThisMonthCardMatchesTheSalesJournalItLinksTo(): void
+    {
+        // The card links to Reports › Sales Journal for the 1st → today: the two totals must be the same, with a
+        // voided duplicate today (left out of both) and with the RealSales history end set before today, which
+        // makes today's sales "test sales" for the trends pages; the card and the journal still count them.
+        $from  = date('Y-m-01');
+        $sales = new SalesTransactionModel();
+        $card  = $sales->totalInRange($from, $this->today);
+        $this->assertSame(490.0, $card, 'Voided duplicate left out.');
+        $this->assertSame($card, AccountingReports::salesJournal($from, $this->today)['total']['net']);
+
+        // app_settings with its real columns (as AuditFixture / ProjectionFixture build it); tearDown drops it.
+        $forge = \Config\Database::forge();
+        $forge->dropTable('app_settings', true);
+        $forge->addField(['setting_key' => ['type' => 'VARCHAR', 'constraint' => 100], 'setting_value' => ['type' => 'TEXT', 'null' => true], 'updated_by' => ['type' => 'INTEGER', 'null' => true], 'updated_at' => ['type' => 'DATETIME', 'null' => true]]);
+        $forge->addKey('setting_key', true);
+        $forge->createTable('app_settings');
+        (new \App\Models\AppSettingModel())->setValue(\App\Libraries\RealSales::END_KEY, date('Y-m-d', strtotime('-40 days')));
+        $this->assertNotNull(\App\Libraries\RealSales::settings()['end'], 'The history end is set.');
+        $this->assertFalse(\App\Libraries\RealSales::isReal(['sale_date' => $this->today . ' 00:00:02', 'voided_at' => null], \App\Libraries\RealSales::settings()), 'So today\'s sales are test sales to RealSales.');
+        $this->assertSame(490.0, $sales->totalInRange($from, $this->today), 'Test sales still counted by the card.');
+        $this->assertSame(490.0, AccountingReports::salesJournal($from, $this->today)['total']['net'], '...and by the journal.');
+    }
 
     public function testTheSalesJournalListsItMarkedButCountsOnlyRealSales(): void
     {
