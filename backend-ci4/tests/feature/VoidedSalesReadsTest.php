@@ -91,7 +91,8 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
 
     public function testTheSalesFiguresOfTheDashboardsAndPosCardsLeaveItOut(): void
     {
-        // The Owner dashboard, the Staff dashboard and the POS receipts-tab cards read these.
+        // The Owner dashboard, the Staff dashboard and the Owner's POS receipts-tab cards read these
+        // (the Staff receipts tab has no cards: its day total is totalOf() of the listed receipts).
         $sales = new SalesTransactionModel();
         $this->assertSame(490.0, $sales->totalForToday());
         $this->assertSame(490.0, $sales->totalForDate($this->today));
@@ -170,6 +171,22 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
     {
         $html = $this->page($role, $role . '/sales?tab=receipts&date=' . $this->today);
         $x    = $this->html($html);
+
+        if ($role === 'staff') {
+            // The Staff receipts tab: a View receipt button per row, and the day's total row instead of cards.
+            $this->assertSame(3, $x->query('//button[contains(@class,"view-receipt-btn")]')->length, 'All three receipts are listed.');
+            $voided = $x->query('//tr[contains(@class,"is-voided")]');
+            $this->assertSame(1, $voided->length);
+            $this->assertStringContainsString('#1003', $voided->item(0)->textContent);
+            $this->assertStringContainsString('Voided duplicate of #1002', $voided->item(0)->textContent);
+            $this->assertStringContainsString('"void_label":"Voided duplicate of #1002"', html_entity_decode($html), 'The receipt popup says so too.');
+            $cells = $x->query('//tfoot/tr[@id="dayTotal"]/td');
+            $this->assertSame(3, $cells->length);
+            $this->assertSame('Total for ' . date('M j, Y', strtotime($this->today)) . ' · 2 receipts · voided receipts not counted', trim(preg_replace('/\s+/u', ' ', $cells->item(0)->textContent)));
+            $this->assertSame('490.00', trim($cells->item(1)->textContent), 'Not 740.00: the voided duplicate is left out.');
+
+            return;
+        }
 
         $this->assertSame(3, $x->query('//a[contains(@class,"view-receipt-link")]')->length, 'All three receipts are listed.');
         $voided = $x->query('//tr[contains(@class,"is-voided")]');

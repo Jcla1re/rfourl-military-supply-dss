@@ -12,6 +12,7 @@ use App\Libraries\Toast;
 use App\Models\ProductModel;
 use App\Models\SalesItemModel;
 use App\Models\SalesTransactionModel;
+use CodeIgniter\I18n\Time;
 
 class SalesController extends BaseController
 {
@@ -67,24 +68,41 @@ class SalesController extends BaseController
             $data['groups']      = $groups;
             $data['categories']  = ProductModel::CATEGORIES;
         } else {
-            $date         = $this->request->getGet('date') ?: date('Y-m-d');
+            // The daily logbook: one day at a time, no week or month totals for staff.
+            $today        = $this->today();
+            $date         = $this->pickedDate($this->request->getGet('date'), $today);
             $transactions = $this->transactionsForDate($date);
-            $weekRange    = $this->salesTransactionModel->weeklyTotals();
+            $real         = array_filter($transactions, static fn (array $t): bool => ! SalesTransactionModel::isVoided($t));
 
             $data['transactions'] = $transactions;
             $data['date']         = $date;
-            $data['salesToday']   = $this->salesTransactionModel->totalForToday();
-            $data['salesWeek']    = array_sum($weekRange['data']);
-            $data['salesMonth']   = $this->salesTransactionModel->totalForMonth(date('Y-m'));
-            $data['txnToday']     = $this->salesTransactionModel->countForToday();
-            $data['txnWeek']      = $this->salesTransactionModel->countInRange(
-                (new \DateTime('-6 days'))->format('Y-m-d'),
-                date('Y-m-d')
-            );
-            $data['txnMonth']     = $this->salesTransactionModel->countForMonth(date('Y-m'));
+            $data['today']        = $today;
+            // The total row: the same rule as the day PDF's "Total for period" (voided duplicates not counted).
+            $data['dayTotal']     = SalesTransactionModel::totalOf($transactions);
+            $data['dayReceipts']  = count($real);
+            $data['dayHasVoided'] = count($real) < count($transactions);
         }
 
         return view('staff/sales', $data);
+    }
+
+    /** Today in the app timezone (Asia/Manila), never UTC. Time::now() so tests can freeze it. */
+    private function today(): string
+    {
+        return Time::now(config('App')->appTimezone)->toDateString();
+    }
+
+    /**
+     * The day the receipts tab and the day PDF show: a real date in YYYY-MM-DD that is not after today.
+     * Anything else (missing, wrong format, impossible date, future date) is today.
+     */
+    private function pickedDate(mixed $raw, string $today): string
+    {
+        if (! is_string($raw) || ! preg_match('/^(\d{4})-(\d{2})-(\d{2})$/', $raw, $m) || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+            return $today;
+        }
+
+        return $raw > $today ? $today : $raw;
     }
 
     /**
@@ -112,22 +130,7 @@ class SalesController extends BaseController
         return $transactions;
     }
 
-    public function exportCsv()
-    {
-        if ($locked = $this->refuseWhileLocked()) {
-            return $locked;
-        }
-
-        [$from, $to, $label] = \App\Libraries\SalesCsvExport::range(
-            $this->request->getGet('date'),
-            $this->request->getGet('month')
-        );
-
-        return $this->response
-            ->setHeader('Content-Type', 'text/csv; charset=utf-8')
-            ->setHeader('Content-Disposition', 'attachment; filename="sales-' . $label . '.csv"')
-            ->setBody(\App\Libraries\SalesCsvExport::build($from, $to));
-    }
+    // No CSV export for staff (least privilege: it could pull a whole month). The Owner's stays.
 
     public function exportPdf()
     {
@@ -135,7 +138,7 @@ class SalesController extends BaseController
             return $locked;
         }
 
-        $date         = $this->request->getGet('date') ?: date('Y-m-d');
+        $date         = $this->pickedDate($this->request->getGet('date'), $this->today());
         $transactions = $this->transactionsForDate($date);
 
         $html = view('staff/sales_pdf', [

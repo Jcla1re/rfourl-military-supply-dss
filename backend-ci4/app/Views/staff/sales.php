@@ -10,12 +10,24 @@
 <style>
 /* Point of Sale tab and the tab bar: assets/css/pos.css. */
 
-.rec-stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-bottom: 20px; }
-@media (max-width: 800px) { .rec-stats { grid-template-columns: 1fr; } }
-.rec-stat { background: #fff; border-radius: var(--radius-card); padding: 18px 20px; box-shadow: 0 1px 3px rgba(0,0,0,.06); display: flex; align-items: center; gap: 14px; }
-.rec-stat .rec-stat-icon { width: 42px; height: 42px; border-radius: var(--radius-icon); background: #eef0ea; color: #3d5230; display: flex; align-items: center; justify-content: center; font-size: 18px; flex-shrink: 0; }
-.rec-stat .value { font-size: 22px; font-weight: 800; }
-.rec-stat .trend { color: #3d5230; font-size: 12px; font-weight: 600; }
+/* Sales & Receipts: the daily logbook (one day, no week or month totals). */
+.rec-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rec-receipt-no { font-weight: 500; color: #1F2617; }
+.view-receipt-btn {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 6px 10px;
+    border: 0; border-radius: var(--radius-control); background: transparent;
+    color: #3B5434; font-weight: 500; white-space: nowrap; cursor: pointer;
+}
+.view-receipt-btn:hover { background: #EEF4EA; }
+.view-receipt-btn:focus-visible { outline: 2px solid #3B5434; outline-offset: 2px; }
+/* Rows line up with the first item line of a multi-item receipt. */
+.data-table.rec-table tbody td { vertical-align: top; }
+/* The button is taller than a text line: pulled up so its label sits on the first line, row height unchanged. */
+.rec-table tbody .view-receipt-btn { margin: -8px 0; }
+/* The day's total: the Reports total-row colour and weight, at the body cells' font size. */
+.data-table.rec-table tfoot tr.rec-total td { background: #E4EFDF; font-weight: 700; color: #1F2617; border-top: 1px solid #E8E5DC; border-bottom: 0; padding: 16px 12px; }
+.rec-total .rec-total-date { font-weight: 700; color: #1F2617; }
+.rec-total .rec-total-meta { font-weight: 400; color: #5C6152; }
 .line-item-chip { display:inline-block; background:#eef0ea; border-radius: var(--radius-pill); padding: 3px 10px; font-size: 12px; margin: 2px 4px 2px 0; }
 .item-line { padding: 2px 0; }
 .item-line:not(:last-child) { border-bottom: 1px dashed #eee; }
@@ -61,9 +73,6 @@
 .rc-actions { display: flex; gap: 10px; margin-top: 16px; }
 .rc-actions button, .rc-actions a { flex: 1; text-align: center; padding: 10px; border-radius: var(--radius-control); font-weight: 700; border: 1px solid #ccc; background: #fff; cursor: pointer; text-decoration: none; color: #1c1c1c; font-family: Arial, sans-serif; }
 
-.view-receipt-link { text-decoration: none; }
-.view-receipt-link:hover strong { text-decoration: underline; }
-
 @media print {
     @page { margin: 12mm; }
     body * { visibility: hidden; }
@@ -107,48 +116,20 @@
             'posPinErrorField' => $posPinErrorField ?? null, 'posUsername' => $posUsername ?? null, 'posUserPhone' => $posUserPhone ?? null]) ?>
     <?php else: ?>
         <?php $transactions = $transactions ?? []; ?>
-        <div class="rec-stats">
-            <div class="rec-stat">
-                <div class="rec-stat-icon"><i class="bi bi-cash-coin"></i></div>
-                <div>
-                    <div class="text-muted small">Total Sales Today</div>
-                    <div class="value">₱<?= number_format($salesToday ?? 0, 0) ?></div>
-                    <div class="trend"><i class="bi bi-arrow-up-short"></i> <?= (int) ($txnToday ?? 0) ?> transactions</div>
-                </div>
-            </div>
-            <div class="rec-stat">
-                <div class="rec-stat-icon"><i class="bi bi-cash-coin"></i></div>
-                <div>
-                    <div class="text-muted small">This week</div>
-                    <div class="value">₱<?= number_format($salesWeek ?? 0, 0) ?></div>
-                    <div class="trend"><i class="bi bi-arrow-up-short"></i> <?= (int) ($txnWeek ?? 0) ?> transactions</div>
-                </div>
-            </div>
-            <div class="rec-stat">
-                <div class="rec-stat-icon"><i class="bi bi-graph-up"></i></div>
-                <div>
-                    <div class="text-muted small">This Month</div>
-                    <div class="value">₱<?= number_format($salesMonth ?? 0, 0) ?></div>
-                    <div class="trend"><i class="bi bi-arrow-up-short"></i> <?= (int) ($txnMonth ?? 0) ?> transactions</div>
-                </div>
-            </div>
-        </div>
-
         <div class="page-panel">
             <div class="d-flex justify-content-between align-items-center mb-3">
                 <h5 class="fw-bold mb-0">Transaction History</h5>
                 <div class="d-flex gap-2 align-items-center">
                     <form method="get" class="d-flex gap-2">
                         <input type="hidden" name="tab" value="receipts">
-                        <input type="date" name="date" value="<?= esc($date ?? date('Y-m-d')) ?>" class="form-control" onchange="this.form.submit()">
+                        <input type="date" name="date" value="<?= esc($date ?? date('Y-m-d')) ?>" max="<?= esc($today ?? date('Y-m-d'), 'attr') ?>" class="form-control" onchange="this.form.submit()">
                     </form>
                     <a href="<?= site_url('staff/sales/export-pdf') . '?date=' . esc($date ?? date('Y-m-d')) ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-file-earmark-pdf"></i> Export PDF</a>
-                    <a href="<?= site_url('staff/sales/export-csv') . '?date=' . esc($date ?? date('Y-m-d')) ?>" class="btn btn-outline-secondary btn-sm"><i class="bi bi-filetype-csv"></i> Export CSV</a>
                 </div>
             </div>
             <div class="data-table-wrap">
-                <table class="data-table">
-                    <thead><tr><th>Receipt #</th><th>Date &amp; Time</th><th>Items</th><th>Quantity</th><th>Price</th><th>Discount</th><th>Cash</th><th>GCash</th><th>Total</th></tr></thead>
+                <table class="data-table rec-table">
+                    <thead><tr><th>Receipt #</th><th>Date &amp; Time</th><th>Items</th><th class="num">Quantity</th><th class="num">Price (₱)</th><th class="num">Discount (₱)</th><th class="num">Cash (₱)</th><th class="num">GCash (₱)</th><th class="num">Total (₱)</th><th><span class="visually-hidden">Actions</span></th></tr></thead>
                     <tbody>
                         <?php if (!empty($transactions)): ?>
                             <?php foreach ($transactions as $t): ?>
@@ -176,28 +157,28 @@
                                 ?>
                                 <?php $voided = \App\Models\SalesTransactionModel::isVoided($t); ?>
                                 <tr<?= $voided ? ' class="is-voided"' : '' ?>>
-                                    <td><a href="javascript:void(0)" class="view-receipt-link" data-receipt="<?= esc(json_encode($receiptPayload), 'attr') ?>"><strong>#<?= esc($t['receipt_no']) ?></strong></a><?= view('partials/_void_label', ['voidLabel' => $receiptPayload['void_label']]) ?></td>
+                                    <td><span class="rec-receipt-no">#<?= esc($t['receipt_no']) ?></span><?= view('partials/_void_label', ['voidLabel' => $receiptPayload['void_label']]) ?></td>
                                     <td><?= esc(date('M j, Y g:i A', strtotime($t['sale_date']))) ?></td>
                                     <td>
                                         <?php foreach (($t['items'] ?? []) as $line): ?>
                                             <div class="item-line"><?= esc($line['item_name'] ?? $line['item_id']) ?></div>
                                         <?php endforeach; ?>
                                     </td>
-                                    <td>
+                                    <td class="num">
                                         <?php foreach (($t['items'] ?? []) as $line): ?>
                                             <div class="item-line"><?= esc($line['quantity_sold']) ?></div>
                                         <?php endforeach; ?>
                                     </td>
-                                    <td>
+                                    <td class="num">
                                         <?php foreach (($t['items'] ?? []) as $line): ?>
-                                            <div class="item-line">₱<?= number_format((float) $line['selling_price'], 2) ?></div>
+                                            <div class="item-line"><?= number_format((float) $line['selling_price'], 2) ?></div>
                                         <?php endforeach; ?>
                                     </td>
-                                    <td><?= (float) ($t['discount'] ?? 0) > 0 ? '- ₱' . number_format((float) $t['discount'], 2) : '—' ?></td>
-                                    <td><?= (float) ($t['cash_amount'] ?? 0) > 0 ? '₱' . number_format((float) $t['cash_amount'], 2) : '—' ?></td>
-                                    <td>
+                                    <td class="num"><?= (float) ($t['discount'] ?? 0) > 0 ? number_format((float) $t['discount'], 2) : '—' ?></td>
+                                    <td class="num"><?= (float) ($t['cash_amount'] ?? 0) > 0 ? number_format((float) $t['cash_amount'], 2) : '—' ?></td>
+                                    <td class="num">
                                         <?php if ((float) ($t['gcash_amount'] ?? 0) > 0): ?>
-                                            ₱<?= number_format((float) $t['gcash_amount'], 2) ?>
+                                            <?= number_format((float) $t['gcash_amount'], 2) ?>
                                             <?php if (!empty($t['gcash_reference_no'])): ?>
                                                 <div class="text-muted small">Ref: <?= esc($t['gcash_reference_no']) ?></div>
                                             <?php endif; ?>
@@ -205,13 +186,24 @@
                                             —
                                         <?php endif; ?>
                                     </td>
-                                    <td<?= $voided ? ' style="text-decoration:line-through;color:#8a8a8a"' : '' ?>>₱<?= number_format((float) $t['total_amount'], 2) ?></td>
+                                    <td class="num"<?= $voided ? ' style="text-decoration:line-through;color:#8a8a8a"' : '' ?>><?= number_format((float) $t['total_amount'], 2) ?></td>
+                                    <td><button type="button" class="view-receipt-btn" data-receipt="<?= esc(json_encode($receiptPayload), 'attr') ?>" aria-label="<?= esc('View receipt #' . $t['receipt_no'], 'attr') ?>"><i class="bi bi-receipt" aria-hidden="true"></i> View receipt</button></td>
                                 </tr>
                             <?php endforeach; ?>
                         <?php else: ?>
-                            <tr><td colspan="9" class="text-center py-4">No sales transactions recorded this month.</td></tr>
+                            <tr><td colspan="10" class="text-center py-4">No sales on this day.</td></tr>
                         <?php endif; ?>
                     </tbody>
+                    <?php if (! empty($transactions)): ?>
+                        <?php $dayReceipts = (int) ($dayReceipts ?? 0); ?>
+                        <tfoot>
+                            <tr class="rec-total" id="dayTotal">
+                                <td colspan="8"><span class="rec-total-date">Total for <?= esc(date('M j, Y', strtotime($date))) ?></span><span class="rec-total-meta"> &middot; <?= $dayReceipts ?> <?= $dayReceipts === 1 ? 'receipt' : 'receipts' ?><?= ! empty($dayHasVoided) ? ' &middot; voided receipts not counted' : '' ?></span></td>
+                                <td class="num"><?= number_format((float) ($dayTotal ?? 0), 2) ?></td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
+                    <?php endif; ?>
                 </table>
             </div>
         </div>
@@ -424,10 +416,11 @@
         document.getElementById('historyReceiptModal').classList.add('show');
     }
 
-    document.querySelectorAll('.view-receipt-link').forEach(link => {
-        link.addEventListener('click', (e) => {
+    // The View receipt button of each row opens the same popup the receipt number used to.
+    document.querySelectorAll('.view-receipt-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
             e.preventDefault();
-            showHistoryReceipt(JSON.parse(link.dataset.receipt));
+            showHistoryReceipt(JSON.parse(btn.dataset.receipt));
         });
     });
 
