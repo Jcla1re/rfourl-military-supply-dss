@@ -64,7 +64,7 @@ class DashboardController extends BaseController
             'salesToday'     => $salesToday,
             'salesYesterday' => $salesYesterday,
             'monthTotal'     => $monthTotal,
-            'monthPill'      => DashboardStats::vsLastMonth($monthTotal, $lastMonthTotal),
+            'monthPill'      => DashboardStats::vsLastMonth($monthTotal, $lastMonthTotal, $month['prev_label']),
             'monthRange'     => $month['label'],
             // The same dates the card adds up, for its link to Reports › Sales Journal.
             'monthFrom'      => $month['from'],
@@ -74,6 +74,10 @@ class DashboardController extends BaseController
             'lastWeekData'   => $lastWeekly['data'],
             'weekDates'      => $weekDates['current'],
             'lastWeekDates'  => $weekDates['previous'],
+            'weekDays'       => $weekDates['weekdays'],
+            // The legend names each line by its dates ("Dec 12–18" / "Dec 5–11"), not "last" / "previous".
+            'weekRange'      => $weekDates['current_range'],
+            'lastWeekRange'  => $weekDates['previous_range'],
             'seasonLabels'   => array_keys($categoryCounts),
             'seasonData'     => array_values($categoryCounts),
             'topProducts'    => array_map(

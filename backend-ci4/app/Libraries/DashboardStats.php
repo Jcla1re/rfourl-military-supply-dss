@@ -12,21 +12,22 @@ class DashboardStats
     /**
      * The This Month pill and the line beside it (note '' = no line). Checked in order:
      *   this month 0  → same "No sales yet this month"          (never a ▼100%)
-     *   last month 0  → same "—", "No sales same days last month"
+     *   last month 0  → same "—", "vs ₱0 · Nov 1–13"
      *   equal         → same "Same as last month"
-     *   otherwise     → up/down "▲ N%" / "▼ N%", "vs ₱X same days last month"
+     *   otherwise     → up/down "▲ N%" / "▼ N%", "vs ₱X · Nov 1–13"
+     * $prevLabel names last month's compared dates (monthToDate()'s prev_label).
      *
      * (Sales Today has no pill: a day still in progress against a whole yesterday is not a fair comparison.)
      *
      * @return array{tone: string, text: string, note: string} tone: same | up | down
      */
-    public static function vsLastMonth(float $thisMonth, float $lastMonth): array
+    public static function vsLastMonth(float $thisMonth, float $lastMonth, string $prevLabel): array
     {
         if ($thisMonth <= 0) {
             return ['tone' => 'same', 'text' => 'No sales yet this month', 'note' => ''];
         }
         if ($lastMonth <= 0) {
-            return ['tone' => 'same', 'text' => '—', 'note' => 'No sales same days last month'];
+            return ['tone' => 'same', 'text' => '—', 'note' => 'vs ₱0 · ' . $prevLabel];
         }
         if (round($thisMonth, 2) === round($lastMonth, 2)) {
             return ['tone' => 'same', 'text' => 'Same as last month', 'note' => ''];
@@ -35,7 +36,7 @@ class DashboardStats
         return [
             'tone' => $thisMonth > $lastMonth ? 'up' : 'down',
             'text' => self::pctText($thisMonth, $lastMonth),
-            'note' => 'vs ' . self::peso($lastMonth) . ' same days last month',
+            'note' => 'vs ' . self::peso($lastMonth) . ' · ' . $prevLabel,
         ];
     }
 
@@ -43,7 +44,7 @@ class DashboardStats
      * This month from the 1st to $today, and last month from the 1st to the same day, cut to the end of last
      * month when it is shorter (Mar 31 → Feb 1–28; Mar 13 → Feb 1–13).
      *
-     * @return array{from: string, to: string, prev_from: string, prev_to: string, label: string}
+     * @return array{from: string, to: string, prev_from: string, prev_to: string, prev_label: string, label: string}
      */
     public static function monthToDate(string $today): array
     {
@@ -51,31 +52,55 @@ class DashboardStats
         $prevTo   = self::addMonthsClamped($today, -1);
         $prevFrom = substr($prevTo, 0, 7) . '-01';
 
+        $prevLabel = self::dayRange($prevFrom, $prevTo);
+
         return [
-            'from'      => $from,
-            'to'        => $today,
-            'prev_from' => $prevFrom,
-            'prev_to'   => $prevTo,
-            'label'     => self::dayRange($from, $today) . ' vs ' . self::dayRange($prevFrom, $prevTo),
+            'from'       => $from,
+            'to'         => $today,
+            'prev_from'  => $prevFrom,
+            'prev_to'    => $prevTo,
+            'prev_label' => $prevLabel,
+            'label'      => self::dayRange($from, $today) . ' vs ' . $prevLabel,
         ];
     }
 
     /**
      * The dates behind weeklyTotals() (today-6 → today) and lastWeekTotals() (today-13 → today-7), oldest
-     * first, for the chart's tooltips ("Wed, Dec 9"). Same DateTime('today') arithmetic as the totals.
+     * first, for the chart's tooltips ("Wed, Dec 9"), its tooltip titles ("Wednesday": the same weekday in both
+     * windows) and its legend ("Dec 12–18" / "Dec 5–11"). Same DateTime('today') arithmetic as the totals.
      *
-     * @return array{current: list<string>, previous: list<string>}
+     * @return array{current: list<string>, previous: list<string>, weekdays: list<string>, current_range: string, previous_range: string}
      */
     public static function rollingWeekDates(?string $today = null): array
     {
         $base = new \DateTimeImmutable($today ?? 'today');
-        $out  = ['current' => [], 'previous' => []];
+        $out  = ['current' => [], 'previous' => [], 'weekdays' => []];
         for ($i = 6; $i >= 0; $i--) {
             $out['current'][]  = $base->modify("-{$i} days")->format('D, M j');
             $out['previous'][] = $base->modify('-' . ($i + 7) . ' days')->format('D, M j');
+            $out['weekdays'][] = $base->modify("-{$i} days")->format('l');
         }
+        $out['current_range']  = self::rangeLabel($base->modify('-6 days')->format('Y-m-d'), $base->format('Y-m-d'));
+        $out['previous_range'] = self::rangeLabel($base->modify('-13 days')->format('Y-m-d'), $base->modify('-7 days')->format('Y-m-d'));
 
         return $out;
+    }
+
+    /**
+     * "Dec 12–18" within one month, "Nov 27 – Dec 3" across two (also across a year: "Dec 29 – Jan 4"); no year.
+     * (dayRange() below, used by This Month, is separate and unchanged.)
+     */
+    public static function rangeLabel(string $from, string $to): string
+    {
+        $a = new \DateTimeImmutable($from);
+        $b = new \DateTimeImmutable($to);
+        if ($from === $to) {
+            return $a->format('M j');
+        }
+
+        return $a->format('Y-m') === $b->format('Y-m')
+            ? $a->format('M j') . '–' . $b->format('j')
+            : $a->format('M j') . ' – ' . $b->format('M j');
     }
 
     /** $date moved by whole months, the day kept or cut to the end of the month (Mar 31 - 1 month = Feb 28). */

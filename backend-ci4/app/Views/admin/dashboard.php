@@ -9,11 +9,11 @@
    .page-wrap is a normal block in .main-scroll, so it still fills the panel's full width. */
 .page-wrap.dash-page { contain: inline-size; }
 
-/* Reorder banner. Red when items need reordering; it breathes (slow glow, card only) only when something is
+/* Reorder banner. Red when items need reordering; a thin ring pulses around it only when something is
    out of stock; calm grey when everything below its reorder point is already on order. */
 .dash-alert {
     background: #FDF3F1;
-    border: 2px solid #E9B9B2;
+    border: 2px solid #E9A59B;
     border-radius: var(--radius-card);
     padding: 16px 20px;
     display: flex;
@@ -27,16 +27,15 @@
 .dash-alert .icon {
     width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
     display: inline-flex; align-items: center; justify-content: center;
-    background: #fff; border: 1px solid #F0CFCA;
-    color: #C0392B; font-size: 22px;
+    background: #C0392B; color: #FFFFFF; font-size: 22px; /* solid, no border */
 }
 .dash-alert .title { font-weight: 600; font-size: 16px; color: #7A2020; line-height: 1.35; }
 .dash-alert .sub { font-weight: 400; font-size: 14px; color: #8E3A30; }
 .dash-alert--calm { background: #fff; border-color: #E2DFD6; box-shadow: none; }
-.dash-alert--calm .icon { background: #F5F3EE; border-color: #E2DFD6; color: #6B6F63; }
+.dash-alert--calm .icon { background: #6B6F60; }
 .dash-alert--calm .title { color: #1F2617; }
 .dash-alert--calm .sub { color: #5C6152; }
-.dash-alert--urgent { animation: dashAlertBreathe 2.4s ease-in-out infinite; }
+.dash-alert--urgent { animation: dashAlertRing 2.2s ease infinite; }
 
 /* Review Alerts: solid red when something needs reordering, a quiet outline in the calm state.
    Colours go through Bootstrap's own .btn variables, so hover/active/focus all follow them. */
@@ -58,9 +57,11 @@
     box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgba(192, 57, 43, .45);
 }
 .dash-alert .dash-alert-btn--outline:focus-visible:not(#focus-boost) { box-shadow: 0 0 0 2px #fff, 0 0 0 5px rgba(74, 103, 65, .45); }
-@keyframes dashAlertBreathe {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(192, 57, 43, 0), 0 2px 6px rgba(192, 57, 43, .06); }
-    50%      { box-shadow: 0 0 0 5px rgba(192, 57, 43, .10), 0 10px 28px rgba(192, 57, 43, .20); border-color: #D98A80; }
+/* Pulse ring: moves out 6px from the edge while fading, then comes back. Only the shadow animates, so nothing
+   shifts and the border keeps its colour; the page's 24px padding leaves room for the ring. */
+@keyframes dashAlertRing {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(192, 57, 43, .25); }
+    50%      { box-shadow: 0 0 0 6px rgba(192, 57, 43, 0); }
 }
 @media (prefers-reduced-motion: reduce) {
     .dash-alert--urgent { animation: none; }
@@ -104,8 +105,10 @@ a.dash-stat:focus-visible:not(#focus-boost) { outline: none; box-shadow: inset 0
 }
 .dash-stat .value { font-size: 32px; font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .dash-stat .value .unit { font-size: 14px; font-weight: 500; color: #5C6152; margin-left: 4px; }
-.dash-stat .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; font-weight: 400; color: #5C6152; }
-.dash-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 13px; font-weight: 500; line-height: 1.5; white-space: nowrap; }
+/* This Month: the amount left, its pill right on the same row (below it only when the amount is too long). */
+.dash-stat .value-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.dash-stat .foot { font-size: 14px; font-weight: 400; color: #5C6152; }
+.dash-pill { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 12px; font-weight: 500; line-height: 1.5; white-space: nowrap; flex-shrink: 0; }
 .dash-pill.up   { background: #E6F1E4; color: #2f6431; }
 .dash-pill.down { background: #F8E9E9; color: var(--accent-maroon); }
 .dash-pill.same { background: #EEEEEA; color: #5C6152; }
@@ -233,11 +236,11 @@ a.dash-stat:focus-visible:not(#focus-boost) { outline: none; box-shadow: inset 0
             ?>
             <a href="<?= esc($monthUrl, 'attr') ?>" class="dash-stat" title="<?= esc($monthRange ?? '', 'attr') ?>">
                 <div class="label">This Month</div>
-                <div class="value"><?= $number((float) ($monthTotal ?? 0), '₱') ?></div>
-                <div class="foot">
+                <div class="value-row">
+                    <div class="value"><?= $number((float) ($monthTotal ?? 0), '₱') ?></div>
                     <span class="dash-pill <?= esc($monthPill['tone'], 'attr') ?>"><?= esc($monthPill['text']) ?></span>
-                    <?php if (($monthPill['note'] ?? '') !== ''): ?><span><?= esc($monthPill['note']) ?></span><?php endif; ?>
                 </div>
+                <?php if (($monthPill['note'] ?? '') !== ''): ?><div class="foot"><?= esc($monthPill['note']) ?></div><?php endif; ?>
                 <span class="chev" aria-hidden="true">›</span>
             </a>
         </div>
@@ -246,23 +249,26 @@ a.dash-stat:focus-visible:not(#focus-boost) { outline: none; box-shadow: inset 0
     <?php
         $weekTotal     = array_sum(array_map('floatval', $weekData ?? []));
         $lastWeekTotal = array_sum(array_map('floatval', $lastWeekData ?? []));
+        // Each line is named by its dates ("Dec 12–18" / "Dec 5–11"): "last" is easily read as "previous".
+        $weekRange     = (string) ($weekRange ?? 'Last 7 days');
+        $lastWeekRange = (string) ($lastWeekRange ?? 'Previous 7 days');
     ?>
     <div class="chart-card mb-3">
         <div class="chart-head">
             <h2>Sales, last 7 days</h2>
             <div class="chart-legend" id="weeklySalesLegend" aria-label="Show or hide a line">
-                <button type="button" data-dataset="0" aria-pressed="true"><span class="swatch solid" aria-hidden="true"></span><span class="text">Last 7 days</span></button>
-                <button type="button" data-dataset="1" aria-pressed="true"><span class="swatch dashed" aria-hidden="true"></span><span class="text">Previous 7 days</span></button>
+                <button type="button" data-dataset="0" aria-pressed="true" aria-label="<?= esc('Last 7 days, ' . $weekRange, 'attr') ?>"><span class="swatch solid" aria-hidden="true"></span><span class="text"><?= esc($weekRange) ?></span></button>
+                <button type="button" data-dataset="1" aria-pressed="true" aria-label="<?= esc('Previous 7 days, ' . $lastWeekRange, 'attr') ?>"><span class="swatch dashed" aria-hidden="true"></span><span class="text"><?= esc($lastWeekRange) ?></span></button>
             </div>
         </div>
         <div class="sales-chart-wrap">
-            <canvas id="weeklySalesChart"></canvas>
+            <canvas id="weeklySalesChart" role="img" aria-label="Line chart of sales for the last 7 days compared with the previous 7 days"></canvas>
             <?php if ($weekTotal == 0): ?>
                 <div class="sales-chart-empty">
                     <div class="box">
                         <strong>No sales in the last 7 days</strong>
                         <?= $lastWeekTotal > 0
-                            ? 'Previous 7 days: ₱' . number_format($lastWeekTotal, 0)
+                            ? esc($lastWeekRange) . ': ₱' . number_format($lastWeekTotal, 0)
                             : 'None in the previous 7 days either.' ?>
                     </div>
                 </div>
@@ -279,6 +285,7 @@ a.dash-stat:focus-visible:not(#focus-boost) { outline: none; box-shadow: inset 0
 const weekPoints = <?= json_encode(array_values($weekData ?? [0, 0, 0, 0, 0, 0, 0])) ?>;
 const weekDates = <?= json_encode(array_values($weekDates ?? [])) ?>;
 const lastWeekDates = <?= json_encode(array_values($lastWeekDates ?? [])) ?>;
+const weekDays = <?= json_encode(array_values($weekDays ?? [])) ?>;
 const peso = value => '₱' + Number(value).toLocaleString('en-PH', { maximumFractionDigits: 0 });
 const isToday = ctx => ctx.index === ctx.chart.data.labels.length - 1;
 
@@ -331,11 +338,17 @@ const weeklySalesChart = new Chart(document.getElementById('weeklySalesChart'), 
             legend: { display: false }, // the HTML legend beside the title (#weeklySalesLegend)
             tooltip: {
                 callbacks: {
-                    // The title is the Last 7 days date; the previous line names its own date.
-                    title: items => items.length ? (weekDates[items[0].dataIndex] ?? items[0].label) : '',
-                    label: ctx => ctx.datasetIndex === 1 && lastWeekDates[ctx.dataIndex]
-                        ? `${ctx.dataset.label} (${lastWeekDates[ctx.dataIndex]}): ${peso(ctx.parsed.y)}`
-                        : `${ctx.dataset.label}: ${peso(ctx.parsed.y)}`
+                    // Title: the weekday ("Monday", the same in both windows). Then one row per line with its own
+                    // date and amount: "Mon, Dec 14  ₱3,100" / "Mon, Dec 7  ₱0".
+                    title: items => items.length ? (weekDays[items[0].dataIndex] ?? items[0].label) : '',
+                    label: ctx => {
+                        const date = (ctx.datasetIndex === 1 ? lastWeekDates : weekDates)[ctx.dataIndex];
+                        return date ? `${date}  ${peso(ctx.parsed.y)}` : `${ctx.dataset.label}: ${peso(ctx.parsed.y)}`;
+                    },
+                    // Each row's sample matches its line: solid green, dashed grey (as in the legend).
+                    labelColor: ctx => ctx.datasetIndex === 1
+                        ? { borderColor: '#9C998F', backgroundColor: '#fff', borderWidth: 2, borderDash: [2, 2] }
+                        : { borderColor: '#3d5230', backgroundColor: '#3d5230', borderWidth: 2 }
                 }
             }
         },
