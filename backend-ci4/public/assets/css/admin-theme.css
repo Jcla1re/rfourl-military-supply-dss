@@ -1,7 +1,7 @@
 :root {
     --sidebar-bg: #263319;
     --sidebar-text: #d9dcd1;
-    --sidebar-hover-bg: #1a220f;
+    --sidebar-hover-bg: #37432b; /* solid (about 8% white over --sidebar-bg) so the alert-dot disc matches */
     --sidebar-hover-text: #ffffff;
     --sidebar-active-bg: #ffffff;
     --sidebar-active-text: #263319;
@@ -572,7 +572,10 @@ body {
 .sidebar .nav-link {
     color: var(--sidebar-text);
     font-size: 0.875rem;
-    padding: 0.6rem 1rem 0.6rem 1.25rem; /* left matches the section labels; 1rem right leaves room for the longest label */
+    /* The 0.5rem inset is always there, so hover and active change only colours (nothing moves).
+       Margin + padding = 1.25rem left (matches the section labels) and 1rem right (room for the longest label). */
+    margin: 0 0.5rem;
+    padding: 0.6rem 0.5rem 0.6rem 0.75rem;
     border-radius: 0;
     display: flex;
     align-items: center;
@@ -627,7 +630,6 @@ body {
     background-color: var(--sidebar-hover-bg);
     color: var(--sidebar-hover-text);
     border-radius: var(--radius-control);
-    margin: 0 0.5rem;
 }
 
 .sidebar .nav-link:hover .nav-icon-badge {
@@ -638,7 +640,6 @@ body {
     background-color: var(--sidebar-active-bg);
     color: var(--sidebar-active-text);
     border-radius: var(--radius-control);
-    margin: 0 0.5rem;
     font-weight: 600;
 }
 

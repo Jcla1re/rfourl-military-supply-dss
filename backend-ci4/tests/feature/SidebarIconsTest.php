@@ -173,4 +173,33 @@ final class SidebarIconsTest extends DemoTestCase
         $this->assertSame(1, substr_count($css, 'icon-bold'), 'one rule');
         $this->assertMatchesRegularExpression('/\.sidebar \.nav-link \.icon-fill\.icon-bold \{\s*-webkit-text-stroke: \.5px currentColor;\s*\}/', $css);
     }
+
+    /** The body of the one rule whose selector is exactly $selector. */
+    private function rule(string $css, string $selector): string
+    {
+        $found = preg_match_all('/^' . preg_quote($selector, '/') . ' \{([^}]*)\}/m', $css, $m);
+        $this->assertSame(1, $found, "one {$selector} rule");
+
+        return $m[1][0];
+    }
+
+    /** Hover and active change only colours: the 0.5rem inset is on every link, so nothing moves (all three layouts). */
+    public function testHoverAndActiveDoNotMoveTheLink(): void
+    {
+        $css = str_replace("\r\n", "\n", (string) file_get_contents(FCPATH . 'assets/css/admin-theme.css'));
+
+        $base = $this->rule($css, '.sidebar .nav-link');
+        $this->assertMatchesRegularExpression('/^\s*margin: 0 0\.5rem;$/m', $base, 'the inset is always there');
+        $this->assertMatchesRegularExpression('/^\s*padding: 0\.6rem 0\.5rem 0\.6rem 0\.75rem;$/m', $base, '1.25rem left in all, as the section labels');
+
+        foreach (['.sidebar .nav-link:hover', '.sidebar .nav-link.active'] as $selector) {
+            $body = $this->rule($css, $selector);
+            $this->assertStringNotContainsString('margin', $body, "{$selector}: no margin");
+            $this->assertStringNotContainsString('padding', $body, "{$selector}: no padding");
+            $this->assertStringNotContainsString('transform', $body, "{$selector}: no transform");
+        }
+
+        // The lighter hover is solid, so the alert dot's disc (same variable) matches it.
+        $this->assertMatchesRegularExpression('/--sidebar-hover-bg: #37432b;/', $css);
+    }
 }
