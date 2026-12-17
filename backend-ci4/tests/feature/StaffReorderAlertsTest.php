@@ -180,7 +180,6 @@ final class StaffReorderAlertsTest extends CIUnitTestCase
         foreach ([
             'reorder-alerts' => fn () => $this->withSession($session)->post('staff/reorder-alerts/notify/' . $this->dismissedAlert),
             'inventory'      => fn () => $this->withSession($session)->post('staff/inventory/notify/C-1'),
-            'dashboard'      => fn () => $this->withSession($session)->post('staff/dashboard/notify', ['item_id' => 'C-1']),
         ] as $page => $press) {
             $press();
             $this->assertSame(['info', 'No notice sent', 'The owner dismissed this alert, so no notice was sent.'], [$_SESSION['toast']['type'] ?? null, $_SESSION['toast']['title'] ?? null, $_SESSION['toast']['message'] ?? null], $page);

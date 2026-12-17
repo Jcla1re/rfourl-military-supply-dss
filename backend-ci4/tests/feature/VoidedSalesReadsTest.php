@@ -141,10 +141,19 @@ final class VoidedSalesReadsTest extends CIUnitTestCase
         $x = $this->html($this->page('staff', 'staff/dashboard'));
         $text = preg_replace('/\s+/', ' ', $x->query('//body')->item(0)->textContent);
 
-        $this->assertStringContainsString('Sales Today₱490 ', $text);
-        $this->assertStringContainsString('Transaction Today2 ', $text);
-        $this->assertStringContainsString('Patrol Shirt x1₱250', $text, 'Items Sold Today: one shirt, not two.');
-        $this->assertSame(2, $x->query('//*[contains(@class,"recent-row")]')->length, 'Recent transactions: the two real ones.');
+        $cards = [];
+        foreach ($x->query('//*[contains(concat(" ",@class," ")," dash-stat ")]') as $card) {
+            $cards[] = trim(preg_replace('/\s+/', ' ', $card->textContent));
+        }
+        $this->assertSame('Sales Today ₱490 2 receipts ›', $cards[1], 'Sales Today and its receipts: the two real ones.');
+        $this->assertSame('Items Sold Today 3units ›', $cards[2], 'Two medals and one shirt, not two shirts.');
+
+        // Today's Sales: the two real receipts, newest first; the voided duplicate is not listed.
+        $metas = [];
+        foreach ($x->query('//*[contains(@class,"sale-row")]//*[contains(@class,"meta")]') as $meta) {
+            $metas[] = strtok(trim($meta->textContent), ' ');
+        }
+        $this->assertSame(['#1002', '#1001'], $metas);
         $this->assertStringNotContainsString('#1003', $text);
     }
 

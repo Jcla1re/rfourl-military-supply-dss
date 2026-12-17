@@ -10,7 +10,7 @@ use Config\Services;
 /**
  * Reorder notifications to the Owner: the automatic one (live sync and DSS run
  * share raiseAlerts(), titles name the size, the "Reorder At Alerts" switch turns
- * it off) and the three staff "Notify Owner" buttons (one shared notice per size,
+ * it off) and the two staff "Notify Owner" buttons, Inventory and Reorder Alerts (one shared notice per size,
  * item name + size + staff name, honest message when the switch is off). Also
  * checks that Dismiss All Pending and Acknowledge are gone. Email goes to a fake
  * mailer. Runs on the in-memory 'tests' database.
@@ -148,7 +148,6 @@ final class ReorderNotificationTest extends CIUnitTestCase
     {
         return match ($page) {
             'inventory'      => $this->asStaff()->post('staff/inventory/notify/' . $itemId),
-            'dashboard'      => $this->asStaff()->post('staff/dashboard/notify', ['item_id' => $itemId]),
             'reorder-alerts' => $this->asStaff()->post('staff/reorder-alerts/notify/' . $alertId),
         };
     }
@@ -234,9 +233,9 @@ final class ReorderNotificationTest extends CIUnitTestCase
 
     // ------------------------------------------------------------ staff "Notify Owner"
 
-    public function testAllThreeButtonsShareOneNoticePerSize(): void
+    public function testBothButtonsShareOneNoticePerSize(): void
     {
-        foreach (['inventory', 'dashboard', 'reorder-alerts'] as $first) {
+        foreach (['inventory', 'reorder-alerts'] as $first) {
             $this->db->table('notifications')->emptyTable();
             $this->db->table('reorder_notices')->emptyTable();
             $this->db->table('reorder_alert')->emptyTable();
@@ -255,7 +254,7 @@ final class ReorderNotificationTest extends CIUnitTestCase
             $this->assertCount(1, $this->openNotices());
             $this->assertSame($this->staffId, (int) $this->openNotices()[0]['notified_by']);
 
-            foreach (['inventory', 'dashboard', 'reorder-alerts'] as $again) {
+            foreach (['inventory', 'reorder-alerts'] as $again) {
                 $result = $this->pressNotify($again, 'P-M', $alertId);
                 $this->assertStringStartsWith('The Owner was already notified about Tactical Pants · Size M. Notified by Ana Cruz · ', $_SESSION['success'] ?? '', "{$again} after {$first}");
                 $result->assertRedirect();
@@ -283,7 +282,7 @@ final class ReorderNotificationTest extends CIUnitTestCase
         $this->product('P-M', 'Tactical Pants', 'M', 1, 3);
         $alertId = $this->alert('P-M');
 
-        foreach (['inventory', 'dashboard', 'reorder-alerts'] as $page) {
+        foreach (['inventory', 'reorder-alerts'] as $page) {
             $result = $this->pressNotify($page, 'P-M', $alertId);
 
             $result->assertSessionMissing('success');
@@ -301,7 +300,7 @@ final class ReorderNotificationTest extends CIUnitTestCase
     {
         $this->product('P-M', 'Tactical Pants', 'M', 1, 3);
         $alertId = $this->alert('P-M');
-        $this->pressNotify('dashboard', 'P-M', $alertId);
+        $this->pressNotify('inventory', 'P-M', $alertId);
 
         (new ProductModel())->update('P-M', ['current_stock' => 20]);
         $this->assertSame([], $this->openNotices());
@@ -324,8 +323,7 @@ final class ReorderNotificationTest extends CIUnitTestCase
         $this->assertSame('ordered', $this->db->table('reorder_notices')->get()->getRow()->cleared_reason);
     }
 
-    // The staff Dashboard can't load on this test database (its sales query uses raw
-    // SUM(sales_item.…), which the test table prefix doesn't rewrite): checked in the browser.
+    // Flagged from Staff Inventory, shown on Staff Reorder Alerts (one notice per size, any page).
     public function testReorderAlertsPageShowsOwnerNotifiedOnceFlagged(): void
     {
         $this->product('P-M', 'Tactical Pants', 'M', 1, 3);
@@ -333,7 +331,7 @@ final class ReorderNotificationTest extends CIUnitTestCase
 
         $this->assertStringContainsString('>Notify Owner</button>', $this->asStaff()->get('staff/reorder-alerts')->getBody());
 
-        $this->pressNotify('dashboard', 'P-M', $alertId);
+        $this->pressNotify('inventory', 'P-M', $alertId);
 
         $html = $this->asStaff()->get('staff/reorder-alerts')->getBody();
         $this->assertMatchesRegularExpression('/<button type="button" class="btn btn-success btn-sm notify-btn" disabled>Owner notified<\/button>/', $html);

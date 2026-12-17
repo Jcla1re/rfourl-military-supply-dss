@@ -134,7 +134,6 @@ $routes->group('admin', ['namespace' => 'App\Controllers\Admin', 'filter' => 'ro
 
 $routes->group('staff', ['namespace' => 'App\Controllers\Staff', 'filter' => 'roleauth:Staff'], static function ($routes) {
     $routes->get('dashboard', 'DashboardController::index');
-    $routes->post('dashboard/notify', 'DashboardController::notifyAdmin');
 
     $routes->get('inventory', 'InventoryController::index');
     $routes->post('inventory/notify/(:segment)', 'InventoryController::notifyAdmin/$1');

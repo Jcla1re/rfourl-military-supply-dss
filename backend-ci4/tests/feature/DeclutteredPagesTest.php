@@ -10,8 +10,9 @@ use Tests\Support\ReorderFixture;
  * The decluttered Owner and Staff pages (view-only changes): the Owner dashboard keeps the banner, four
  * stat cards and the "Sales, last 7 days" chart; Items by Category and Top Sellers moved to Trend Analysis > Products;
  * Trend Analysis has ?tab= tabs; Inventory shows six columns with the rest in an expandable row; the
- * Procurement Report is tested in ProcurementReportTest; Staff dashboard
- * lists show three rows and a "View all" link. Runs on the in-memory 'tests' database.
+ * Procurement Report is tested in ProcurementReportTest; the Staff dashboard has the Owner's reorder
+ * banner (View Reorder Alerts), three linked cards and two panels (Today's Sales, Items to Reorder) of
+ * three rows and a "View all" link. Runs on the in-memory 'tests' database.
  *
  * @internal
  */
@@ -804,39 +805,325 @@ final class DeclutteredPagesTest extends CIUnitTestCase
 
     // ---------------------------------------------------------------- Staff dashboard
 
-    public function testStaffDashboardRecentTransactionsShowsThreeRowsAndViewAll(): void
+    /** The staff dashboard view with the controller's data, for states the fixture can't easily reach. */
+    private function staffDashboard(array $override = []): string
     {
-        foreach ([1, 2, 3, 4, 5] as $n) {
-            $this->sale($n, $n * 10);
-        }
-        $x = $this->html($this->staff('staff/dashboard'));
+        $_SESSION = ['isLoggedIn' => true, 'role' => 'Staff', 'user_id' => $this->staffId, 'username' => 'staff1', 'full_name' => 'Ana Cruz', 'last_activity' => time()];
 
-        $this->assertSame(3, $x->query('//*[contains(@class,"recent-row")]')->length, 'Three of the five.');
-        $link = $x->query('//h6[normalize-space()="Recent Transactions"]/following-sibling::a[contains(@class,"view-all")]')->item(0);
-        $this->assertNotNull($link, 'A "View all" link next to the heading.');
-        $this->assertSame('View all', trim($link->textContent));
-        $this->assertStringContainsString('staff/sales?tab=receipts', $link->getAttribute('href'));
+        return view('staff/dashboard', $override + [
+            'title' => 'Dashboard', 'active' => 'dashboard', 'totalStock' => 30, 'salesToday' => 0, 'receiptsToday' => 0,
+            'unitsSoldToday' => 0, 'todaysSales' => [], 'reorderItems' => [],
+            'reorderSummary' => ['needs' => 1, 'on_order' => 0, 'out_of_stock' => 0, 'at_reorder_point' => 1], 'success' => null,
+        ]);
     }
 
-    public function testStaffDashboardLowStockShowsThreeRowsAndViewAll(): void
+    private function staffBanner(int $needs, int $onOrder, int $out, int $atRop): ?\DOMElement
+    {
+        $x = $this->html($this->staffDashboard(['reorderSummary' => ['needs' => $needs, 'on_order' => $onOrder, 'out_of_stock' => $out, 'at_reorder_point' => $atRop]]));
+
+        return $x->query('//*[contains(concat(" ",@class," ")," dash-alert ")]')->item(0);
+    }
+
+    /** The banner's View Reorder Alerts link. */
+    private function staffBannerButton(\DOMElement $banner): \DOMElement
+    {
+        return (new \DOMXPath($banner->ownerDocument))->query('.//a[contains(@class,"dash-alert-btn")]', $banner)->item(0);
+    }
+
+    /** The text of each stat card, whitespace collapsed. */
+    private function staffCards(string $html): array
+    {
+        $cards = [];
+        foreach ($this->html($html)->query('//*[contains(concat(" ",@class," ")," dash-stat ")]') as $card) {
+            $cards[] = ['tag' => $card->nodeName, 'href' => $card->getAttribute('href'), 'text' => trim(preg_replace('/\s+/', ' ', $card->textContent))];
+        }
+
+        return $cards;
+    }
+
+    public function testStaffBannerNeedsReorderingIsRedWithTheBreakdown(): void
+    {
+        $one = $this->staffBanner(1, 0, 0, 1);
+        $this->assertSame('1 item needs reordering', $this->bannerText($one, 'title'));
+        $this->assertSame('1 at reorder point', $this->bannerText($one, 'sub'));
+
+        $many = $this->staffBanner(77, 1, 30, 47);
+        $this->assertSame('77 items need reordering', $this->bannerText($many, 'title'));
+        $this->assertSame('30 out of stock · 47 at reorder point · 1 already ordered', $this->bannerText($many, 'sub'));
+        $this->assertStringNotContainsString('dash-alert--calm', $many->getAttribute('class'));
+
+        $button = $this->staffBannerButton($many);
+        $this->assertSame('View Reorder Alerts', trim($button->textContent));
+        $this->assertStringEndsWith('staff/reorder-alerts', $button->getAttribute('href'));
+        $this->assertStringNotContainsString('dash-alert-btn--outline', $button->getAttribute('class'), 'Solid red button.');
+        $this->assertStringContainsString('bi-exclamation-triangle', $many->ownerDocument->saveHTML($many));
+    }
+
+    public function testStaffBannerRingsOnlyWhenSomethingIsOutOfStock(): void
+    {
+        $this->assertStringContainsString('dash-alert--urgent', $this->staffBanner(5, 0, 2, 3)->getAttribute('class'));
+        $this->assertStringContainsString('dash-alert--urgent', $this->staffBanner(1, 1, 1, 0)->getAttribute('class'));
+        $this->assertStringNotContainsString('dash-alert--urgent', $this->staffBanner(2, 0, 0, 2)->getAttribute('class'), 'At reorder point only: red, still.');
+        $this->assertStringNotContainsString('dash-alert--urgent', $this->staffBanner(0, 3, 0, 0)->getAttribute('class'), 'Calm: no ring.');
+    }
+
+    public function testStaffBannerIsCalmWhenEverythingIsOnOrderAndHiddenWhenNothingIs(): void
+    {
+        $one = $this->staffBanner(0, 1, 0, 0);
+        $this->assertSame('No items need reordering', $this->bannerText($one, 'title'));
+        $this->assertSame('1 item below its reorder point is already on order.', $this->bannerText($one, 'sub'));
+        $this->assertStringContainsString('dash-alert--calm', $one->getAttribute('class'));
+        $this->assertStringContainsString('bi-truck', $one->ownerDocument->saveHTML($one));
+        $this->assertStringContainsString('dash-alert-btn--outline', $this->staffBannerButton($one)->getAttribute('class'));
+        $this->assertStringEndsWith('staff/reorder-alerts', $this->staffBannerButton($one)->getAttribute('href'));
+
+        $this->assertSame('3 items below their reorder point are already on order.', $this->bannerText($this->staffBanner(0, 3, 0, 0), 'sub'));
+        $this->assertNull($this->staffBanner(0, 0, 0, 0), 'Nothing to reorder: no banner.');
+    }
+
+    public function testStaffBannerLooksLikeTheOwnersBanner(): void
+    {
+        $this->assertSame(1, preg_match('/<style>(.*?)<\/style>/s', (string) file_get_contents(APPPATH . 'Views/staff/dashboard.php'), $style));
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+
+        $this->assertMatchesRegularExpression('/\.dash-alert \{[^}]*background: #FDF3F1;[^}]*border: 2px solid #E9A59B;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert--calm \{[^}]*border-color: #E2DFD6;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert \.icon \{[^}]*background: #C0392B;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert--calm \.icon \{[^}]*background: #6B6F60;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert \.title \{[^}]*font-weight: 600;[^}]*font-size: 16px;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert \.sub \{[^}]*font-size: 14px;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert-btn \{[^}]*--bs-btn-bg: #C0392B;[^}]*--bs-btn-hover-bg: #A93226;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert-btn--outline \{[^}]*--bs-btn-bg: #fff;[^}]*--bs-btn-color: #1F2617;[^}]*--bs-btn-border-color: #B5AF9E;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-alert-btn \{[^}]*--bs-btn-border-width: 1\.5px;/', $css);
+        $this->assertStringContainsString('.dash-alert .dash-alert-btn:focus-visible', $css, 'A visible keyboard focus style.');
+        $this->assertMatchesRegularExpression('/\.dash-alert--urgent\s*\{\s*animation:\s*dashAlertRing 2\.2s ease infinite;/', $css);
+        $this->assertMatchesRegularExpression('/prefers-reduced-motion: reduce\)\s*\{\s*\.dash-alert--urgent\s*\{\s*animation:\s*none;/', $css);
+    }
+
+    public function testStaffDashboardHasNoThirdLineNotifyFormOrQuickSearch(): void
+    {
+        $html = $this->staff('staff/dashboard');
+        $x    = $this->html($html);
+
+        // The fixture's one size at its reorder point (Pants S): the banner, from reorderSummary().
+        $banner = $x->query('//*[contains(concat(" ",@class," ")," dash-alert ")]')->item(0);
+        $this->assertNotNull($banner);
+        $this->assertSame('1 item needs reordering', $this->bannerText($banner, 'title'));
+        $this->assertSame(2, $x->query('.//*[contains(@class,"title") or contains(@class,"sub")]', $banner)->length, 'Title and one breakdown line only.');
+
+        $this->assertStringNotContainsString('Reorder At number', $html);
+        $this->assertStringNotContainsString('staff/dashboard/notify', $html);
+        $this->assertStringNotContainsString('Notify Owner', $html);
+        $this->assertStringNotContainsString('Owner notified', $html);
+        $this->assertStringNotContainsString('Quick Search', $html);
+        $this->assertSame(0, $x->query('//input[@type="search"]')->length);
+        $this->assertSame(1, $x->query('//a[contains(@class,"notification-button")]')->length, 'The bell stays.');
+
+        $source = (string) file_get_contents(APPPATH . 'Config/Routes.php');
+        $this->assertStringNotContainsString("'dashboard/notify'", $source, 'The dashboard notify route is gone.');
+        $this->assertStringContainsString("'inventory/notify/(:segment)'", $source);
+        $this->assertStringContainsString("'reorder-alerts/notify/(:segment)'", $source);
+        $this->assertFalse(method_exists(\App\Controllers\Staff\DashboardController::class, 'notifyAdmin'));
+    }
+
+    public function testStaffDashboardHasThreeLinkedCards(): void
+    {
+        $this->sale(1, 30);
+        $this->sale(2, 20);
+        $this->sale(3, 10);
+        $this->db->table('sales_item')->insert(['sales_id' => 3, 'item_id' => 'P-M', 'quantity_sold' => 2, 'selling_price' => 350]);
+
+        $cards = $this->staffCards($this->staff('staff/dashboard'));
+
+        $this->assertCount(3, $cards);
+        $this->assertSame(['a', 'a', 'a'], array_column($cards, 'tag'), 'Every card is a real link.');
+        $this->assertStringEndsWith('staff/inventory', $cards[0]['href']);
+        $this->assertStringEndsWith('staff/sales?tab=receipts', $cards[1]['href']);
+        $this->assertStringEndsWith('staff/sales?tab=receipts', $cards[2]['href']);
+
+        $this->assertSame('Total Stock on Hand 30units ›', $cards[0]['text'], '1 + 9 + 20 on hand.');
+        $this->assertSame('Sales Today ₱270 3 receipts ›', $cards[1]['text']);
+        $this->assertSame('Items Sold Today 5units ›', $cards[2]['text'], 'Three whistles and two pants.');
+
+        $html = $this->staff('staff/dashboard');
+        foreach (['Sales Yesterday', 'Transaction Today', 'more than yesterday', 'vs yesterday'] as $gone) {
+            $this->assertStringNotContainsString($gone, $html);
+        }
+        $this->assertSame(0, $this->html($html)->query('//*[contains(concat(" ",@class," ")," dash-stat ")]//i')->length, 'No icons on the cards.');
+    }
+
+    public function testStaffSalesTodayCardSaysHowManyReceipts(): void
+    {
+        $this->assertSame('Sales Today ₱0 No receipts yet ›', $this->staffCards($this->staff('staff/dashboard'))[1]['text']);
+        $this->assertSame('Sales Today ₱90 1 receipt ›', $this->staffCards($this->staffDashboard(['salesToday' => 90, 'receiptsToday' => 1]))[1]['text']);
+        $this->assertSame('Sales Today ₱1,234 1,200 receipts ›', $this->staffCards($this->staffDashboard(['salesToday' => 1234, 'receiptsToday' => 1200]))[1]['text']);
+        $this->assertSame('Items Sold Today 1unit ›', $this->staffCards($this->staffDashboard(['unitsSoldToday' => 1]))[2]['text']);
+    }
+
+    public function testStaffTodaysSalesShowsThreeOfTodayNewestFirstAndViewAll(): void
+    {
+        foreach ([1, 2, 3, 4, 5] as $n) {
+            $this->sale($n, $n * 10); // #1001 newest ... #1005 oldest
+        }
+        // Yesterday's sale is newer in id but not today's: left out.
+        $this->db->table('sales_transaction')->insert(['receipt_no' => '0999', 'user_id' => $this->staffId, 'sale_date' => date('Y-m-d 12:00:00', strtotime('-1 day')), 'payment_method' => 'Cash', 'cash_amount' => 90, 'subtotal' => 90, 'total_amount' => 90]);
+
+        $x    = $this->html($this->staff('staff/dashboard'));
+        $rows = $x->query('//*[contains(@class,"sale-row")]');
+
+        $this->assertSame(3, $rows->length, 'Three of the five.');
+        $metas = [];
+        foreach ($rows as $row) {
+            $metas[] = trim($x->query('.//*[contains(@class,"meta")]', $row)->item(0)->textContent);
+        }
+        $this->assertSame([
+            '#1001 · ' . date('g:i A', strtotime('-10 minutes')),
+            '#1002 · ' . date('g:i A', strtotime('-20 minutes')),
+            '#1003 · ' . date('g:i A', strtotime('-30 minutes')),
+        ], $metas);
+        $this->assertSame('Whistle ×1', trim($x->query('.//*[contains(@class,"name")]', $rows->item(0))->item(0)->textContent));
+        $this->assertSame('₱90', trim($x->query('.//*[contains(@class,"amt")]', $rows->item(0))->item(0)->textContent));
+
+        $html = $this->staff('staff/dashboard');
+        $this->assertStringNotContainsString('#0999', $html);
+        $this->assertStringNotContainsString('Walk-in Customer', $html);
+        $this->assertStringNotContainsString('Recent Transactions', $html);
+
+        $link = $x->query('//h2[normalize-space()="Today\'s Sales"]/following-sibling::a[contains(@class,"dash-link")]')->item(0);
+        $this->assertNotNull($link, 'A "View all" link next to the heading.');
+        $this->assertSame('View all›', trim($link->textContent));
+        $this->assertStringEndsWith('staff/sales?tab=receipts', $link->getAttribute('href'));
+    }
+
+    public function testStaffTodaysSalesNamesTwoItemsThenSaysHowManyMore(): void
+    {
+        $this->db->table('sales_transaction')->insert(['receipt_no' => '1007', 'user_id' => $this->staffId, 'sale_date' => date('Y-m-d H:i:s', strtotime('-1 minute')), 'payment_method' => 'Cash', 'cash_amount' => 880, 'subtotal' => 880, 'total_amount' => 880]);
+        $id = (int) $this->db->insertID();
+        foreach ([['P-S', 1, 350], ['W-1', 2, 90], ['P-M', 1, 350]] as [$item, $qty, $price]) {
+            $this->db->table('sales_item')->insert(['sales_id' => $id, 'item_id' => $item, 'quantity_sold' => $qty, 'selling_price' => $price]);
+        }
+
+        $x    = $this->html($this->staff('staff/dashboard'));
+        $name = $x->query('//*[contains(@class,"sale-row")]//*[contains(@class,"name")]')->item(0);
+
+        $this->assertSame('Pants ×1, Whistle ×2, +1 more', trim($name->textContent));
+        $this->assertSame('Pants ×1, Whistle ×2, Pants ×1', $name->getAttribute('title'), 'The full list on hover.');
+
+        $this->assertSame(1, preg_match('/<style>(.*?)<\/style>/s', (string) file_get_contents(APPPATH . 'Views/staff/dashboard.php'), $style));
+        $this->assertMatchesRegularExpression('/\.dash-row \.name \{[^}]*white-space: nowrap;[^}]*overflow: hidden;[^}]*text-overflow: ellipsis;/', preg_replace('/\s+/', ' ', $style[1]), 'One line, ellipsis.');
+    }
+
+    public function testStaffTodaysSalesEmptyStateLinksToPointOfSale(): void
+    {
+        $this->sale(1, 60 * 24 + 5); // yesterday: not today's
+
+        $x = $this->html($this->staff('staff/dashboard'));
+
+        $this->assertSame(0, $x->query('//*[contains(@class,"sale-row")]')->length);
+        $empty = $x->query('//*[@id="todaysSalesTitle"]/ancestor::section//*[contains(@class,"panel-empty")]')->item(0);
+        $this->assertNotNull($empty);
+        $this->assertStringContainsString('No sales today yet.', $empty->textContent);
+        $link = $x->query('.//a', $empty)->item(0);
+        $this->assertSame('Open Point of Sale›', trim($link->textContent));
+        $this->assertStringContainsString('dash-link', $link->getAttribute('class'), 'Styled like View all, not default blue.');
+        $this->assertStringEndsWith('staff/sales', $link->getAttribute('href'));
+        $this->assertSame(0, $x->query('//h2[normalize-space()="Today\'s Sales"]/following-sibling::a')->length, 'No View all with nothing to view.');
+    }
+
+    public function testStaffItemsToReorderListsTheMostUrgentOpenSizes(): void
+    {
+        $this->addSize('Z-0', 'Boots', '9', 0, 4);
+        $this->addSize('N-1', 'Lanyard', null, 2, 3);
+        $this->addSize('E-1', 'Belt', 'L', 3, 4);             // fourth most urgent: cut
+        $this->addSize('O-1', 'Cap', 'M', 0, 3);
+        $this->openOrder('SO-1', ['O-1'], date('Y-m-d', strtotime('+3 days')));   // on order: left out
+        $this->addSize('D-1', 'Gloves', 'S', 0, 3);
+        $this->alertFor('D-1', 'Dismissed', ['hidden_until_recovered' => 1]);    // dismissed: left out
+
+        $x    = $this->html($this->staff('staff/dashboard'));
+        $rows = $x->query('//*[contains(@class,"reorder-row")]');
+
+        $this->assertSame(3, $rows->length);
+        $seen = [];
+        foreach ($rows as $row) {
+            $seen[] = [
+                trim($x->query('.//*[contains(@class,"name")]', $row)->item(0)->textContent),
+                trim($x->query('.//*[contains(@class,"meta")]', $row)->item(0)->textContent),
+                trim($x->query('.//*[contains(@class,"status-pill")]', $row)->item(0)->textContent),
+                trim($x->query('.//*[contains(@class,"status-pill")]', $row)->item(0)->getAttribute('class')),
+            ];
+        }
+        $this->assertSame([
+            ['Boots · Size 9', '0 left · reorder at 4', 'Out of stock', 'status-pill red'],
+            ['Pants · Size S', '1 left · reorder at 3', 'At reorder point', 'status-pill amber'],
+            ['Lanyard', '2 left · reorder at 3', 'At reorder point', 'status-pill amber'],
+        ], $seen);
+
+        $html = $this->staff('staff/dashboard');
+        $this->assertStringNotContainsString('Low Stock Items', $html);
+        $this->assertStringNotContainsString('Critical', $html);
+
+        $link = $x->query('//h2[normalize-space()="Items to Reorder"]/following-sibling::a[contains(@class,"dash-link")]')->item(0);
+        $this->assertNotNull($link);
+        $this->assertSame('View all›', trim($link->textContent));
+        $this->assertStringEndsWith('staff/reorder-alerts', $link->getAttribute('href'));
+    }
+
+    public function testStaffDashboardShowsThreeReorderRowsAndViewAll(): void
     {
         foreach (['L-1', 'L-2', 'L-3', 'L-4', 'L-5'] as $id) {
             $this->addSize($id, 'Low ' . $id, null, 0, 5);
         }
         $x = $this->html($this->staff('staff/dashboard'));
 
-        $this->assertSame(3, $x->query('//*[contains(@class,"lowstock-row")]')->length);
-        $link = $x->query('//h6[normalize-space()="Low Stock Items"]/following-sibling::a[contains(@class,"view-all")]')->item(0);
+        $this->assertSame(3, $x->query('//*[contains(@class,"reorder-row")]')->length);
+        $link = $x->query('//h2[normalize-space()="Items to Reorder"]/following-sibling::a[contains(@class,"dash-link")]')->item(0);
         $this->assertNotNull($link);
         $this->assertStringContainsString('staff/reorder-alerts', $link->getAttribute('href'));
     }
 
-    public function testStaffDashboardKeepsItsOtherCardsAndQuickActions(): void
+    public function testStaffDashboardHasTwoPanelsAndNoQuickActions(): void
     {
         $html = $this->staff('staff/dashboard');
+        $x    = $this->html($html);
 
-        foreach (['Items Sold Today', 'Recent Transactions', 'Low Stock Items', 'Quick Actions', 'Log New Transaction', 'Point of Sale', 'Check Inventory', 'Reorder Alerts'] as $text) {
-            $this->assertStringContainsString($text, $html);
+        $titles = [];
+        foreach ($x->query('//*[contains(@class,"panel-box")]//h2') as $h) {
+            $titles[] = trim($h->textContent);
         }
+        $this->assertSame(["Today's Sales", 'Items to Reorder'], $titles);
+        $this->assertSame(2, $x->query('//*[contains(@class,"col-lg-6")]/*[contains(@class,"panel-box")]')->length, 'Side by side on wide screens, stacked below lg.');
+
+        // The old Items Sold Today panel and Quick Actions are gone (the sidebar has the same links).
+        foreach (['Quick Actions', 'Log New Transaction', 'Check Inventory', 'qa-btn', 'sold-track', 'Open POS'] as $gone) {
+            $this->assertStringNotContainsString($gone, $html);
+        }
+    }
+
+    public function testStaffDashboardLinkAndTypeStyles(): void
+    {
+        $this->assertSame(1, preg_match('/<style>(.*?)<\/style>/s', (string) file_get_contents(APPPATH . 'Views/staff/dashboard.php'), $style));
+        $css = preg_replace('/\s+/', ' ', $style[1]);
+
+        // Stat cards: the Owner's.
+        $this->assertMatchesRegularExpression('/\.dash-stat \{[^}]*padding: 18px;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-stat \.label \{[^}]*color: #5C6152; font-size: 16px; font-weight: 500;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-stat \.value \{[^}]*font-size: 32px; font-weight: 600;/', $css);
+        $this->assertMatchesRegularExpression('/a\.dash-stat:hover \{[^}]*inset 0 0 0 1px #B5AF9E/', $css);
+        $this->assertStringContainsString('a.dash-stat:focus-visible', $css);
+
+        // View all / Open Point of Sale.
+        $this->assertMatchesRegularExpression('/\.dash-link \{[^}]*min-height: 36px;[^}]*border-radius: 8px;[^}]*background: transparent;[^}]*color: #3B5434; font-size: 14px; font-weight: 500;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-link \.arr \{[^}]*font-size: 16px;[^}]*transition: transform \.15s ease;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-link:hover \{ background: #EEF4EA; \}/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-link:hover \.arr \{ transform: translateX\(2px\); \}/', $css);
+        $this->assertStringContainsString('.dash-link:focus-visible', $css);
+
+        // Type: panel titles, row names, secondary text, pills.
+        $this->assertMatchesRegularExpression('/\.panel-head h2 \{[^}]*font-size: 18px; font-weight: 600;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-row \.name \{[^}]*font-size: 14px; font-weight: 500; color: #1F2617;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-row \.amt \{[^}]*font-size: 14px; font-weight: 600;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-row \.meta \{[^}]*font-size: 13px; font-weight: 400; color: #5C6152;/', $css);
+        $this->assertMatchesRegularExpression('/\.dash-row \.status-pill \{[^}]*font-size: 12px; font-weight: 500;/', $css);
     }
 }
