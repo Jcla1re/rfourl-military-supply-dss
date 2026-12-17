@@ -6,7 +6,7 @@ use CodeIgniter\Model;
 
 /**
  * Staff "Notify Owner" per size: the same one method (notifyOwner) behind the
- * buttons on staff Inventory, Dashboard and Reorder Alerts. One open notice per
+ * buttons on staff Inventory and Reorder Alerts. One open notice per
  * size: further clicks, from any staff account or page, reuse it instead of
  * notifying the Owner again. A notice closes when the item is ordered (StockOrderController)
  * or stops needing a reorder (ProductModel's after-update hook, and the DSS run

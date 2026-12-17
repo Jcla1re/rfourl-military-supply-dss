@@ -8,7 +8,7 @@ use App\Models\ReorderNoticeModel;
 use CodeIgniter\HTTP\RedirectResponse;
 
 /**
- * Shared by the three staff "Notify Owner" buttons (Inventory, Dashboard,
+ * Shared by the two staff "Notify Owner" buttons (Inventory and
  * Reorder Alerts), so they behave the same: one notice per size
  * (ReorderNoticeModel::notifyOwner), and an honest message, never
  * "Owner notified", when reorder notifications are turned off.

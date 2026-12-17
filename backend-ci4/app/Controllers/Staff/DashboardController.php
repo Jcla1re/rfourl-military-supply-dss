@@ -6,13 +6,13 @@ namespace App\Controllers\Staff;
 use App\Controllers\BaseController;
 use App\Models\ProductModel;
 use App\Models\ReorderAlertModel;
-use App\Models\ReorderNoticeModel;
 use App\Models\SalesItemModel;
 use App\Models\SalesTransactionModel;
 
 class DashboardController extends BaseController
 {
-    use NotifiesOwner;
+    /** Rows in each panel (Today's Sales, Items to Reorder). */
+    private const PANEL_ROWS = 3;
 
     public function index()
     {
@@ -24,76 +24,67 @@ class DashboardController extends BaseController
         // Keep alerts in sync with live inventory (see ReorderAlertModel).
         $reorderAlertModel->syncFromLiveInventory();
 
-        $products    = $productModel->where('is_active', 1)->findAll();
-        $totalStock  = array_sum(array_column($products, 'current_stock'));
-        $salesToday  = $salesTransactionModel->totalForToday();
-        $salesYesterday = $salesTransactionModel->totalForDate(date('Y-m-d', strtotime('-1 day')));
+        $today    = date('Y-m-d');
+        $products = $productModel->where('is_active', 1)->findAll();
 
-        $txnToday     = $salesTransactionModel->countForDate(date('Y-m-d'));
-        $txnYesterday = $salesTransactionModel->countForDate(date('Y-m-d', strtotime('-1 day')));
-
-        $itemsSoldToday = $salesItemModel
-            ->select('sales_item.item_id, products.item_name, SUM(sales_item.quantity_sold) as qty, SUM(sales_item.quantity_sold * sales_item.selling_price) as line_total')
-            ->join('products', 'products.item_id = sales_item.item_id', 'left')
-            ->join('sales_transaction', 'sales_transaction.sales_id = sales_item.sales_id', 'left')
-            ->where('DATE(sales_transaction.sale_date)', date('Y-m-d'))
-            ->where(SalesTransactionModel::notVoided(), null, false)
-            ->groupBy('sales_item.item_id')
-            ->orderBy('line_total', 'DESC')
-            ->findAll(4);
-
-        $maxLine = $itemsSoldToday ? (max(array_column($itemsSoldToday, 'line_total')) ?: 1) : 1;
-
-        $lowStockItems = array_values(array_filter($products, function ($p) use ($productModel) {
-            return in_array($productModel->getStatus($p)['label'], ['Low Stock', 'Reorder Now'], true);
-        }));
-        usort($lowStockItems, fn ($a, $b) => (int) $a['current_stock'] <=> (int) $b['current_stock']);
-        $lowStockItems = array_slice($lowStockItems, 0, 3);
-        foreach ($lowStockItems as &$li) {
-            $li['status_label'] = $productModel->getStatus($li)['label'] === 'Reorder Now' ? 'Critical' : 'Low';
+        // Items Sold Today: units of real (not voided) sales today, every size counted.
+        $unitsSoldToday = 0;
+        foreach ($salesItemModel->dailyQuantitiesByItem($today, $today) as $byDay) {
+            $unitsSoldToday += (int) array_sum($byDay);
         }
-        unset($li);
 
-        $recentTransactions = $salesTransactionModel->recent(4);
-        foreach ($recentTransactions as &$t) {
-            $t['items'] = $salesItemModel->forSale($t['sales_id']);
+        // Today's Sales: today only, voided left out, newest first.
+        $todaysSales = $salesTransactionModel
+            ->where('DATE(sale_date)', $today)
+            ->where(SalesTransactionModel::notVoided(), null, false)
+            ->orderBy('sale_date', 'DESC')
+            ->orderBy('sales_id', 'DESC')
+            ->findAll(self::PANEL_ROWS);
+        foreach ($todaysSales as &$t) {
+            $t['items'] = $salesItemModel->forSale((int) $t['sales_id']);
         }
         unset($t);
 
-        $openAlerts   = $reorderAlertModel->openAlerts();
-        $alertItem    = $openAlerts[0] ?? null;
-
-        $data = [
-            'title'               => 'Dashboard',
-            'active'              => 'dashboard',
-            'totalStock'          => $totalStock,
-            'salesToday'          => $salesToday,
-            'salesYesterday'      => $salesYesterday,
-            'salesTrendPct'       => $salesYesterday > 0 ? round((($salesToday - $salesYesterday) / $salesYesterday) * 100) . '%' : '0%',
-            'txnToday'            => $txnToday,
-            'txnDelta'            => $txnToday - $txnYesterday,
-            'itemsSoldToday'      => $itemsSoldToday,
-            'maxLine'             => $maxLine,
-            'lowStockItems'       => $lowStockItems,
-            'recentTransactions'  => $recentTransactions,
-            // Items (sizes grouped) that need reordering vs. already on order — same rule as Inventory.
-            'reorderSummary'      => (new \App\Models\ProductModel())->reorderSummary(),
-            'alertItem'           => $alertItem,
-            // Already notified (any staff account or page): shown instead of the button.
-            'alertNotice'         => $alertItem ? ((new ReorderNoticeModel())->openFor([$alertItem['item_id']])[$alertItem['item_id']] ?? null) : null,
-            'success'             => session()->getFlashdata('success'),
-        ];
-
-        return view('staff/dashboard', $data);
+        return view('staff/dashboard', [
+            'title'          => 'Dashboard',
+            'active'         => 'dashboard',
+            'totalStock'     => array_sum(array_column($products, 'current_stock')),
+            'salesToday'     => $salesTransactionModel->totalForDate($today),
+            'receiptsToday'  => $salesTransactionModel->countForDate($today),
+            'unitsSoldToday' => $unitsSoldToday,
+            'todaysSales'    => $todaysSales,
+            'reorderItems'   => $this->itemsToReorder($reorderAlertModel, $productModel, $products),
+            // The banner: the same numbers and rule as the Owner dashboard's.
+            'reorderSummary' => $productModel->reorderSummary($products),
+            'success'        => session()->getFlashdata('success'),
+        ]);
     }
 
-    public function notifyAdmin()
+    /**
+     * The most urgent sizes on the staff Reorder Alerts page's "To order" tab: open (pending) alerts,
+     * most urgent first (ReorderAlertModel::mostUrgentFirst()), without sizes already on a stock order.
+     * Ordered and dismissed alerts are not pending, so openAlerts() leaves them out.
+     */
+    private function itemsToReorder(ReorderAlertModel $alerts, ProductModel $productModel, array $products): array
     {
-        $product = (new ProductModel())->find((string) $this->request->getPost('item_id'));
-        if (! $product) {
-            return redirect()->to('/staff/dashboard');
+        $onOrder = $productModel->openOrders();
+        $byId    = array_column($products, null, 'item_id'); // openAlerts() has no reorder point
+        $rows    = [];
+        foreach ($alerts->openAlerts() as $a) {
+            if (isset($onOrder[$a['item_id']]) || isset($rows[$a['item_id']])) {
+                continue;
+            }
+            $rows[$a['item_id']] = [
+                'item_id'       => $a['item_id'],
+                'name'          => ProductModel::nameWithSize($a),
+                'current_stock' => (int) $a['current_stock'],
+                'reorder_at'    => (int) ($byId[$a['item_id']]['manual_rop_warning'] ?? 0),
+            ];
+            if (count($rows) === self::PANEL_ROWS) {
+                break;
+            }
         }
 
-        return $this->notifyOwnerAbout($product, redirect()->to('/staff/dashboard'));
+        return array_values($rows);
     }
 }
