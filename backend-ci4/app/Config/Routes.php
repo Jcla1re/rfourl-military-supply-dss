@@ -166,7 +166,6 @@ $routes->group('staff', ['namespace' => 'App\Controllers\Staff', 'filter' => 'ro
     $routes->post('sales/checkout', 'SalesController::checkout');
     $routes->get('sales/check-or', 'SalesController::checkOr');
     $routes->get('sales/export-pdf', 'SalesController::exportPdf');
-    $routes->get('sales/export-csv', 'SalesController::exportCsv');
     $routes->post('sales/pin', 'AccountController::setPinFromPos');   // first checkout PIN, from the POS page
     $routes->post('sales/lock', 'SalesController::lock');            // Lock POS (PosPinActions)
     $routes->post('sales/unlock', 'SalesController::unlock');        // unlock with own checkout PIN

@@ -621,7 +621,8 @@ final class ProcurementDocsTest extends CIUnitTestCase
         $html = (string) ($role === 'admin' ? $this->asOwner() : $this->asStaff())->get($role . '/sales?tab=receipts')->response()->getBody();
         $x    = $this->html($html);
 
-        $link = $x->query('//a[contains(@class,"view-receipt-link")]')->item(0);
+        // Owner: the receipt-number link. Staff: the row's View receipt button (the number is plain text).
+        $link = $x->query($role === 'admin' ? '//a[contains(@class,"view-receipt-link")]' : '//button[contains(@class,"view-receipt-btn")]')->item(0);
         $this->assertSame('0001234', json_decode($link->getAttribute('data-receipt'), true)['or_number']);
         $this->assertNotNull($x->query('//*[@id="hrOrNo"]')->item(0), 'The reprint dialog has the OR line.');
         $this->assertStringContainsString('SALES RECEIPT', $html);

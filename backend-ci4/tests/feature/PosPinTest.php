@@ -440,7 +440,11 @@ final class PosPinTest extends CIUnitTestCase
         $this->checkout($role, PosPinFixture::PIN, null, $this->withSession($session));
         $this->assertSame('Point of Sale is locked', $this->toast()[0]);
         $this->assertSame(0, $this->rows('sales_transaction'));
-        $this->assertSame(site_url($role . '/sales'), $this->withSession($session)->get($role . '/sales/export-csv')->getRedirectUrl());
+        // Staff have no CSV export (StaffReceiptsDayTest); their day PDF is refused while locked.
+        if ($role === 'admin') {
+            $this->assertSame(site_url($role . '/sales'), $this->withSession($session)->get($role . '/sales/export-csv')->getRedirectUrl());
+        }
+        $this->assertSame(site_url($role . '/sales'), $this->withSession($session)->get($role . '/sales/export-pdf')->getRedirectUrl());
         $this->assertSame(423, $this->withSession($session)->get($role . '/sales/check-or?or_number=1')->response()->getStatusCode());
 
         // Other pages stay open.
