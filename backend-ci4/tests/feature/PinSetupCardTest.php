@@ -225,15 +225,57 @@ final class PinSetupCardTest extends CIUnitTestCase
     public function testMyAccountUsesTheSameCard(): void
     {
         $html = (string) $this->asStaff()->get('staff/account')->response()->getBody();
-        $this->assertMatchesRegularExpression('#<form method="post" action="' . preg_quote(site_url('staff/account/pin'), '#') . '" class="pin-card" id="acctPinSetup"#', $html);
-        $this->assertStringContainsString('>Change your checkout PIN</h3>', $html, 'They already have one.');
+        // My Account's Checkout PIN row opens its own form (same fields, same route, same checklist).
+        $this->assertMatchesRegularExpression('#<form method="post" action="' . preg_quote(site_url('staff/account/pin'), '#') . '" class="sa-form" id="acctPinSetup"#', $html);
+        $this->assertStringContainsString('id="acctPinTitle">Change your checkout PIN.', $html, 'They already have one.');
         $this->assertStringContainsString('data-pin="acctPin"', $html);
-        $this->assertStringContainsString('<button type="submit" class="btn btn-success pin-save" id="acctPinSave" disabled>Save PIN</button>', $html);
+        $this->assertStringContainsString('<button type="submit" class="btn btn-success sa-save" id="acctPinSave" disabled>Save PIN</button>', $html);
         $this->assertStringContainsString('autocomplete="new-password"', $this->tag($html, 'acctPin'));
+        $this->assertStringContainsString('data-pin-input', $this->tag($html, 'acctPin'), 'Digits only (pin-checklist.js).');
+        $this->assertStringContainsString('<span class="sa-pill-set">Set</span>', $html);
 
         $this->withoutPin();
         $html = (string) $this->asStaff()->get('staff/account')->response()->getBody();
-        $this->assertStringContainsString('>Set up your checkout PIN</h3>', $html);
+        $this->assertStringContainsString('id="acctPinTitle">Set up your checkout PIN.', $html);
+        $this->assertStringContainsString('<span class="sa-empty">Not set yet</span>', $html);
+    }
+
+    public function testMyAccountPinRowWithAPinShowsTheSetPillTheDateAndChange(): void
+    {
+        $this->db->table('users')->update(['pos_pin_set_at' => '2026-12-03 10:00:00', 'pos_pin_reset_at' => null], ['user_id' => $this->staffId]);
+        $html = (string) $this->asStaff()->get('staff/account')->response()->getBody();
+
+        $this->assertStringContainsString('<span class="sa-pill-set">Set</span><span class="sa-pin-date">Dec 3, 2026</span>', $html);
+        $this->assertStringNotContainsString('Not set yet', $html);
+        $btn = $this->tag($html, 'saPinBtn', '#<button[^>]*\sid="saPinBtn"[^>]*>[^<]*</button>#');
+        $this->assertStringContainsString('aria-expanded="false" aria-controls="saPinPanel"', $btn);
+        $this->assertStringContainsString('data-label="Change"', $btn);
+        $this->assertStringEndsWith('>Change</button>', $btn);
+    }
+
+    public function testMyAccountPinRowWithoutAPinShowsNotSetYetAndSetUp(): void
+    {
+        $this->withoutPin();
+        $this->db->table('users')->update(['pos_pin_set_at' => null, 'pos_pin_reset_at' => null], ['user_id' => $this->staffId]);
+        $html = (string) $this->asStaff()->get('staff/account')->response()->getBody();
+
+        $this->assertStringContainsString('<span class="sa-empty">Not set yet</span>', $html);
+        $this->assertStringNotContainsString('sa-pill-set', $html, 'No "Set" pill.');
+        $this->assertStringNotContainsString('sa-pin-date', $html, 'No date.');
+        $this->assertStringNotContainsString('The owner reset your PIN.', $html);
+        $btn = $this->tag($html, 'saPinBtn', '#<button[^>]*\sid="saPinBtn"[^>]*>[^<]*</button>#');
+        $this->assertStringContainsString('aria-expanded="false" aria-controls="saPinPanel"', $btn);
+        $this->assertStringContainsString('data-label="Set up"', $btn);
+        $this->assertStringEndsWith('>Set up</button>', $btn);
+        // The same form and route.
+        $this->assertMatchesRegularExpression('#<form method="post" action="' . preg_quote(site_url('staff/account/pin'), '#') . '" class="sa-form" id="acctPinSetup"#', $html);
+        $this->assertStringContainsString("toggle.textContent = opening ? 'Close' : toggle.dataset.label;", $html);
+
+        // After the owner reset it: the same, with the owner-reset wording.
+        $this->db->table('users')->update(['pos_pin_reset_at' => '2026-12-10 09:00:00'], ['user_id' => $this->staffId]);
+        $html = (string) $this->asStaff()->get('staff/account')->response()->getBody();
+        $this->assertStringContainsString('<span class="sa-reset-note">The owner reset your PIN. Set a new one before your next sale.</span>', $html);
+        $this->assertStringEndsWith('>Set up</button>', $this->tag($html, 'saPinBtn', '#<button[^>]*\sid="saPinBtn"[^>]*>[^<]*</button>#'));
     }
 
     public function testTheOwnerPinFieldsGetTheChecklistOnly(): void

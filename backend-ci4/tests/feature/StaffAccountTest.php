@@ -173,7 +173,7 @@ final class StaffAccountTest extends CIUnitTestCase
         $result = $this->asStaff()->get('staff/account');
 
         $result->assertOK();
-        $result->assertSee('Your username and role are set by the owner.');
+        $result->assertSee('· Set by the owner');
         $result->assertSee('Cashier1');
     }
 

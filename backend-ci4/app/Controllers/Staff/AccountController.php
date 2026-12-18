@@ -10,6 +10,7 @@ use App\Libraries\PasswordHistory;
 use App\Libraries\PasswordPolicy;
 use App\Libraries\PosPin;
 use App\Libraries\StaffPasswordAlert;
+use App\Libraries\StaffPhone;
 use App\Libraries\Toast;
 use App\Models\SecurityLogModel;
 use App\Models\UserModel;
@@ -30,6 +31,13 @@ class AccountController extends BaseController
     private const CODE_TRIES   = 5;
     private const PENDING_KEY  = 'pending_email_change';
 
+    /**
+     * Which My Account form this request came from ('profile', 'email_code' or 'password'), flashed
+     * for the next page only. The page reopens that section when an error comes back with it; it
+     * changes no rule, order or message. (The checkout PIN already has its own 'pin_error'.)
+     */
+    public const FORM_KEY = 'account_form';
+
     protected UserModel $userModel;
 
     public function __construct()
@@ -39,16 +47,22 @@ class AccountController extends BaseController
 
     public function index()
     {
+        $account = $this->userModel->find((int) session()->get('user_id'));
+
         return view('staff/account', [
             'title'    => 'My Account',
             'subtitle' => 'Your account',
             'active'   => 'account',
-            'account'  => $this->userModel->find((int) session()->get('user_id')),
+            'account'  => $account,
             'error'    => session()->getFlashdata('error'),
             'notice'   => session()->getFlashdata('notice'),
             'pinError' => session()->getFlashdata('pin_error'),
             'pinErrorField' => session()->getFlashdata('pin_error_field'),
             'pendingEmail' => $this->pending()['email'] ?? null,
+            'accountForm'  => session()->getFlashdata(self::FORM_KEY),
+            // The sign-in before this one (users.last_login is already this session's), as on the
+            // Owner's My Profile; users.last_login when the session has none.
+            'previousLogin' => session()->get('previous_login') ?: ($account['last_login'] ?? null),
         ]);
     }
 
@@ -58,6 +72,7 @@ class AccountController extends BaseController
         $back   = '/staff/account';
         $userId = (int) session()->get('user_id');
         $user   = $this->userModel->activeStaff()->find($userId);
+        session()->setFlashdata(self::FORM_KEY, 'profile');
 
         if (! $user) {
             return redirect()->to($back)->with('error', 'Account not found.');
@@ -67,28 +82,48 @@ class AccountController extends BaseController
             return DemoGuard::refuse($back, 'error');
         }
 
-        // Only these fields are read: the username and role can't be changed from here.
-        if (! $this->validate([
+        // Only these fields are read: the username and role can't be changed from here. Checked as
+        // they are saved: trimmed, the email lowercased (as the Owner's).
+        $name  = trim((string) $this->request->getPost('full_name'));
+        $email = mb_strtolower(trim((string) $this->request->getPost('email')));
+        $valid = $this->validateData(['full_name' => $name, 'email' => $email], [
             'full_name' => 'required|max_length[100]',
-            'phone'     => 'permit_empty|max_length[20]',
-            'email'     => "required|valid_email|max_length[100]|is_unique[users.email,user_id,{$userId}]",
+            'email'     => 'required|valid_email|max_length[100]',
         ], [
             'full_name' => ['required' => 'Enter your full name.', 'max_length' => 'Your name can be up to 100 characters.'],
-            'phone'     => ['max_length' => 'The contact number can be up to 20 characters.'],
             'email'     => [
                 'required'    => 'Enter your email address.',
                 'valid_email' => 'Enter a real email address.',
                 'max_length'  => 'The email can be up to 100 characters.',
-                'is_unique'   => 'That email is already used by another account.',
             ],
-        ])) {
-            return redirect()->to($back)->with('error', implode(' ', $this->validator->getErrors()));
+        ]);
+        $errors = $valid ? [] : $this->validator->getErrors();
+
+        // Another account's email (the Owner's too), in any letter case or with spaces (the way the
+        // Owner's is checked): one message for every taken address, so it never tells whose it is.
+        if (! isset($errors['email'])
+            && $this->userModel->where('LOWER(TRIM(email))', $email)->where('user_id !=', $userId)->countAllResults() > 0) {
+            $errors['email'] = 'That email is already used by another account.';
         }
 
-        $name         = trim((string) $this->request->getPost('full_name'));
-        $phone        = trim((string) $this->request->getPost('phone'));
-        $email        = trim((string) $this->request->getPost('email'));
-        $emailChanged = strcasecmp($email, (string) ($user['email'] ?? '')) !== 0;
+        // The contact number: the Owner's rule (App\Libraries\StaffPhone), saved as 09XXXXXXXXX. Only a
+        // changed number is checked, so an older saved value never blocks saving the other fields.
+        $typedPhone = trim((string) $this->request->getPost('phone'));
+        $savedPhone = (string) ($user['phone'] ?? '');
+        $phone      = $savedPhone;
+        if ($typedPhone !== trim($savedPhone)) {
+            $phone = StaffPhone::normalise($typedPhone);
+            if ($phone === false) {
+                $errors['phone'] = StaffPhone::MESSAGE;
+            }
+            $phone = (string) $phone;
+        }
+
+        if ($errors !== []) {
+            return redirect()->to($back)->with('error', implode(' ', $errors));
+        }
+
+        $emailChanged = strcasecmp($email, trim((string) ($user['email'] ?? ''))) !== 0;
 
         // A staff email gets temporary passwords, so it can never be an Owner's.
         if ($emailChanged && $this->userModel->isAdminEmail($email)) {
@@ -124,7 +159,7 @@ class AccountController extends BaseController
         if ($name !== (string) $user['full_name']) {
             $changes['full_name'] = $name;
         }
-        if ($phone !== (string) ($user['phone'] ?? '')) {
+        if ($phone !== $savedPhone) {
             $changes['phone'] = $phone !== '' ? $phone : null;
         }
         if ($changes !== []) {
@@ -154,6 +189,7 @@ class AccountController extends BaseController
         $userId = (int) session()->get('user_id');
         $user   = $this->userModel->activeStaff()->find($userId);
         $p      = $this->pending();
+        session()->setFlashdata(self::FORM_KEY, 'email_code');
 
         if (! $user) {
             return redirect()->to($back)->with('error', 'Account not found.');
@@ -168,6 +204,11 @@ class AccountController extends BaseController
         }
 
         $code = trim((string) $this->request->getPost('code'));
+
+        // Not 6 digits: refused before it is checked, so it never uses up one of the tries.
+        if (preg_match('/^\d{6}$/', $code) !== 1) {
+            return redirect()->to($back)->with('error', 'Enter the 6-digit code from your email.');
+        }
 
         if (! password_verify($code, $p['hash'])) {
             $p['tries']++;
@@ -184,7 +225,7 @@ class AccountController extends BaseController
 
         // Someone else may have taken the address while the code was out (or it became an Owner's).
         if ($this->userModel->isAdminEmail($p['email'])
-            || $this->userModel->where('email', $p['email'])->where('user_id !=', $userId)->countAllResults() > 0) {
+            || $this->userModel->where('LOWER(TRIM(email))', mb_strtolower(trim($p['email'])))->where('user_id !=', $userId)->countAllResults() > 0) {
             session()->remove(self::PENDING_KEY);
 
             return redirect()->to($back)->with('error', 'That email is already used by another account.');
@@ -242,6 +283,7 @@ class AccountController extends BaseController
     {
         $back   = '/staff/account';
         $userId = (int) session()->get('user_id');
+        session()->setFlashdata(self::FORM_KEY, 'password');
 
         // Counted before the current password is checked, so an open session
         // can't be used to guess it.

@@ -332,7 +332,9 @@ final class PasswordSecurityTest extends CIUnitTestCase
     {
         $this->asStaff()->post('staff/account/profile', ['full_name' => 'Ana Cruz', 'phone' => '', 'email' => 'Owner@Example.test', 'current_password' => 'Cashier1Pass1']);
 
-        $this->assertSame("That email can't be used. Use your own email.", $_SESSION['error'] ?? null);
+        // In any letter case the Owner's address is "already used", the same message as any taken
+        // address, so it never tells whose it is. (The Owner-email check behind it still stands.)
+        $this->assertSame('That email is already used by another account.', $_SESSION['error'] ?? null);
         $this->assertSame('ana@example.test', $this->row($this->staffId)['email']);
         $this->assertSame([], $this->mail->out, 'No code sent.');
     }
