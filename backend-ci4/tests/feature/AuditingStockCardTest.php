@@ -165,11 +165,13 @@ final class AuditingStockCardTest extends CIUnitTestCase
     {
         $x = $this->xpath($this->body($this->asStaff()->get('staff/log-transaction')));
         $cards = array_map(static fn ($n) => trim(preg_replace('/\s+/', ' ', $n->textContent)), iterator_to_array($x->query('//a[contains(@class,"lt-type-card")]')));
-        $this->assertContains('Stock count Check many items against the shelf. The owner approves the differences.', $cards);
-        $this->assertContains('End-of-day cash count Count the drawer before closing.', $cards);
-        $this->assertContains("Stock card See an item's in-and-out history.", $cards);
-        $this->assertContains('Manual Adjustment Fix one item when you already know why (e.g. found 2 extra).', $cards);
+        $this->assertContains('Stock Count Count items on the shelf; the owner approves', $cards);
+        $this->assertContains('End-of-Day Cash Count Count the drawer before closing', $cards);
+        $this->assertContains('Stock Card See an item’s in-and-out history', $cards);
+        $this->assertContains('Manual Adjustment Fix one item when you already know why', $cards);
         $this->assertSame(site_url('staff/auditing/stock-count'), $x->query('//a[@id="ltStockCount"]')->item(0)->getAttribute('href'));
+        $this->assertSame(site_url('staff/auditing/cash-count'), $x->query('//a[@id="ltCashCount"]')->item(0)->getAttribute('href'));
+        $this->assertSame(site_url('staff/auditing/stock-card'), $x->query('//a[@id="ltStockCard"]')->item(0)->getAttribute('href'));
         // No staff sidebar link.
         $this->assertSame(0, $x->query('//nav//a[contains(@href,"auditing")] | //aside//a[contains(@href,"auditing")]')->length);
     }

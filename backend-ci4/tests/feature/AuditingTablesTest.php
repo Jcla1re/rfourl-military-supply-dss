@@ -265,8 +265,11 @@ final class AuditingTablesTest extends CIUnitTestCase
         // Staff Log Transaction: the Manual Adjustment form's "recent" list shows its own type only...
         $form = $this->body($this->asStaff()->get('staff/log-transaction/adjustment'));
         $this->assertStringNotContainsString('Count #1', $form);
-        // ...while the Recent logs list shows every movement, the count included.
-        $this->assertStringContainsString('STOCK_COUNT', $this->body($this->asStaff()->get('staff/log-transaction')));
+        // ...while the Recent stock changes list shows every movement, the count included (in plain words).
+        $page = $this->body($this->asStaff()->get('staff/log-transaction'));
+        $this->assertStringContainsString('<span class="type">Stock Count</span>', $page);
+        $this->assertStringContainsString('Count #1', $page);
+        $this->assertStringNotContainsString('STOCK_COUNT', $page);
 
         // The cash count's refund warning reads RETURN rows only.
         $this->assertCount(1, \App\Libraries\CashCount::refunds('2026-11-01 00:00:00', '2026-11-30 23:59:59'));

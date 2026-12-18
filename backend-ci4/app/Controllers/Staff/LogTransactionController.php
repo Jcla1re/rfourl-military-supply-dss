@@ -38,20 +38,30 @@ class LogTransactionController extends BaseController
         $this->stockOrderModel   = new StockOrderModel();
     }
 
+    /**
+     * Recent stock changes: the types listed (sales and voided sales are not stock changes staff log
+     * here), each type in plain words for this page, and its icon. The words are this page's own;
+     * InventoryLogModel::LABELS stays the stock card's.
+     */
+    private const CHANGE_TYPES = [
+        'RESTOCK'           => ['label' => 'Restock', 'icon' => 'bi-box-arrow-in-down'],
+        'RETURN'            => ['label' => 'Customer Return', 'icon' => 'bi-arrow-return-left'],
+        'DAMAGED_LOST'      => ['label' => 'Damaged / Lost', 'icon' => 'bi-exclamation-triangle'],
+        'MANUAL_ADJUSTMENT' => ['label' => 'Manual Adjustment', 'icon' => 'bi-sliders'],
+        'STOCK_COUNT'       => ['label' => 'Stock Count', 'icon' => 'bi-clipboard-check'],
+    ];
+
+    /** How many groups the list shows, and how many log rows are read to build them. */
+    private const CHANGE_GROUPS = 10;
+    private const CHANGE_ROWS   = 100;
+
     public function index()
     {
-        $logs = $this->inventoryLogModel
-            ->select('inventory_log.*, products.item_name, users.full_name as staff_name')
-            ->join('products', 'products.item_id = inventory_log.item_id', 'left')
-            ->join('users', 'users.user_id = inventory_log.user_id', 'left')
-            ->orderBy('inventory_log.timestamp', 'DESC')
-            ->findAll(10);
-
         $data = [
             'title'   => 'Log Transaction',
             'active'  => 'log_transaction',
             'types'   => self::TYPES,
-            'logs'    => $logs,
+            'changes' => $this->recentChanges(),
             'success' => session()->getFlashdata('success'),
             'error'   => session()->getFlashdata('error'),
         ];
@@ -328,6 +338,224 @@ class LogTransactionController extends BaseController
         $message = "{$staffName} logged a " . strtolower($label['type']) . " for {$itemName} ({$delta} units). New stock: {$newStock}. {$notes}";
 
         $this->notificationModel->push('Admin', $label['type'], $label['title'], trim($message), null, 'staff_activity');
+    }
+
+    /**
+     * The "Recent stock changes" list: the newest groups, everyone's changes (the Owner's too).
+     * A delivery's RESTOCK rows are one group (by order), an approved count's STOCK_COUNT rows are one
+     * group (by count number); every other row is its own. Staff never see a peso amount here.
+     *
+     * @return list<array{kind: string, icon: string, title: string, amount: string, amount_kind: string, type: string, parts: list<string>, when: string, by: string}>
+     */
+    private function recentChanges(): array
+    {
+        $db   = db_connect();
+        $read = static fn () => $db->table('inventory_log l')
+            ->select('l.*, p.item_name, p.size, u.full_name')
+            ->join('products p', 'p.item_id = l.item_id', 'left')
+            ->join('users u', 'u.user_id = l.user_id', 'left');
+
+        $rows = $read()->whereIn('l.log_type', array_keys(self::CHANGE_TYPES))
+            ->orderBy('l.timestamp', 'DESC')->orderBy('l.log_id', 'DESC')
+            ->limit(self::CHANGE_ROWS)->get()->getResultArray();
+
+        // The newest groups, in the order they first appear (newest first).
+        $groups = [];
+        foreach ($rows as $r) {
+            $key = self::groupKey($r);
+            if (! isset($groups[$key])) {
+                if (count($groups) === self::CHANGE_GROUPS) {
+                    continue; // a later row may still belong to a group already listed
+                }
+                $groups[$key] = [];
+            }
+            $groups[$key][$r['log_id']] = $r;
+        }
+
+        // A large delivery or count can reach past the rows read: read the rest of those groups.
+        $soIds = [];
+        $countNos = [];
+        foreach (array_keys($groups) as $key) {
+            if (str_starts_with($key, 'so:')) {
+                $soIds[] = substr($key, 3);
+            } elseif (str_starts_with($key, 'count:')) {
+                $countNos[] = (int) substr($key, 6);
+            }
+        }
+        if ($soIds !== []) {
+            foreach ($read()->where('l.log_type', 'RESTOCK')->whereIn('l.reference_so_id', $soIds)->get()->getResultArray() as $r) {
+                $groups[self::groupKey($r)][$r['log_id']] ??= $r;
+            }
+        }
+        foreach ($countNos as $no) {
+            foreach ($read()->where('l.log_type', 'STOCK_COUNT')->like('l.notes', 'Count #' . $no, 'after')->get()->getResultArray() as $r) {
+                if (isset($groups[self::groupKey($r)])) { // "Count #1" also matches "Count #12"
+                    $groups[self::groupKey($r)][$r['log_id']] ??= $r;
+                }
+            }
+        }
+
+        $all  = array_merge(...array_map('array_values', array_values($groups)) ?: [[]]);
+        $refs = \App\Libraries\StockCard::references($all);
+
+        $list = [];
+        foreach ($groups as $key => $members) {
+            // Newest first inside a group too; the group's time and person are its newest row's.
+            usort($members, static fn ($a, $b) => [$b['timestamp'], (int) $b['log_id']] <=> [$a['timestamp'], (int) $a['log_id']]);
+            $list[] = str_starts_with($key, 'so:') ? self::deliveryGroup($members, $refs)
+                : (str_starts_with($key, 'count:') ? self::countGroup($members) : self::singleChange($members[0], $refs));
+        }
+
+        return $list;
+    }
+
+    /** "so:<so_id>" for a delivery's rows, "count:<no>" for a count's rows, else "log:<log_id>". */
+    private static function groupKey(array $r): string
+    {
+        if ($r['log_type'] === 'RESTOCK' && trim((string) ($r['reference_so_id'] ?? '')) !== '') {
+            return 'so:' . $r['reference_so_id'];
+        }
+        if ($r['log_type'] === 'STOCK_COUNT' && preg_match('/^Count #(\d+)(?: · |$)/u', (string) ($r['notes'] ?? ''), $m)) {
+            return 'count:' . $m[1];
+        }
+
+        return 'log:' . $r['log_id'];
+    }
+
+    /** One delivery: "PO-…", "+45", "Restock · Name (Size M) ×20, Name ×20, +1 more". */
+    private static function deliveryGroup(array $rows, array $refs): array
+    {
+        $soId  = (string) $rows[0]['reference_so_id'];
+        $order = $refs['orders'][$soId] ?? null;
+        $label = $order ? StockOrderModel::label($order) : $soId;
+        $total = array_sum(array_map(static fn ($r) => (int) $r['quantity_changed'], $rows));
+
+        return self::change($rows[0], [
+            'kind'   => 'up',
+            'title'  => $label,
+            'amount' => self::signed($total),
+            'parts'  => [self::firstItems($rows, static fn ($q) => '×' . abs($q))],
+        ]);
+    }
+
+    /**
+     * One approved count: "Count #7", then "3 items" (or the one item's own "−7" / "+2"),
+     * "Stock Count · Approved · Name −7, …".
+     * STOCK_COUNT rows are only written when the owner approves a count (stored status "Applied").
+     */
+    private static function countGroup(array $rows): array
+    {
+        preg_match('/^Count #(\d+)/', (string) $rows[0]['notes'], $m);
+
+        $one = count($rows) === 1 ? (int) $rows[0]['quantity_changed'] : null;
+
+        return self::change($rows[0], [
+            'kind'        => 'count',
+            'title'       => 'Count #' . $m[1],
+            'amount'      => $one !== null ? self::signed($one) : self::plural(count($rows), 'item'),
+            'amount_kind' => $one === null ? 'count' : ($one < 0 ? 'down' : 'up'),
+            'parts'       => ['Approved', self::firstItems($rows, self::signed(...))],
+        ]);
+    }
+
+    /** One row: the item with its size, the signed change, its fixed parts, "N left after". */
+    private static function singleChange(array $r, array $refs): array
+    {
+        $qty = (int) $r['quantity_changed'];
+        $ref = '';
+        if ($r['log_type'] === 'RETURN') {
+            // Only the receipt reference is taken from the stock card's reading: its note can be the raw notes.
+            [$ref] = \App\Libraries\StockCard::describe($r, $refs, true);
+            $ref   = $ref === '—' ? '' : $ref;
+        }
+        $after = $r['stock_after_change'] ?? null;
+
+        return self::change($r, [
+            'kind'   => $qty < 0 ? 'down' : 'up',
+            'title'  => self::itemName($r),
+            'amount' => self::signed($qty),
+            'parts'  => [$ref, self::choice($r), $after === null ? '' : str_replace('-', '−', (string) (int) $after) . ' left after'],
+        ]);
+    }
+
+    /** The parts every list row has; empty parts are dropped so no stray " · " is left. */
+    private static function change(array $newest, array $row): array
+    {
+        $type = self::CHANGE_TYPES[$newest['log_type']] ?? ['label' => '', 'icon' => 'bi-journal-text'];
+
+        return $row + [
+            'icon'        => $type['icon'],
+            'type'        => $type['label'],
+            'amount_kind' => $row['kind'],
+            'when'        => date('M j, g:i A', strtotime((string) $newest['timestamp'])),
+            'by'          => trim((string) ($newest['full_name'] ?? '')) !== '' ? (string) $newest['full_name'] : 'Unknown',
+        ] + ['parts' => []];
+    }
+
+    /**
+     * The one fixed word a single row shows: the condition or reason picked from a form's list. Free text
+     * typed into a form (Damaged / Lost remarks, a staff name) is never shown, and neither is anything
+     * that is not one of the list's own choices, so no amount can appear. Old or seeded rows show nothing,
+     * except the Owner's fixed "new item" / "opening balance" notes.
+     */
+    private static function choice(array $r): string
+    {
+        $notes = trim((string) ($r['notes'] ?? ''));
+        $pick  = static fn (string $pattern, array $allowed) => preg_match($pattern, $notes, $m) && in_array($m[1], $allowed, true) ? ucfirst(mb_strtolower($m[1])) : '';
+
+        switch ($r['log_type']) {
+            case 'RETURN': // "Condition: X. Reason: Y. Refund action: Z. Ref: R"
+                return $pick('/^Condition: (.*?)\. Reason:/u', ['Passed Inspection', 'Damaged', 'Wrong Item / Size']);
+
+            case 'DAMAGED_LOST': // "Condition: X. <remarks>. Est. loss: ₱N"
+                return $pick('/^Condition: (.*?)\./u', ['Damaged', 'Lost', 'Expired']);
+
+            case 'MANUAL_ADJUSTMENT':
+                if (str_starts_with($notes, 'Reason: ')) { // "Reason: X. Staff: <typed>"
+                    return $pick('/^Reason: (.*?)(?:\. Staff: |$)/su', ['Physical Count Mismatch', 'Data Entry Error', 'Theft / Loss']);
+                }
+                if (str_starts_with($notes, 'Manual adjustment via Inventory screen')) { // the Owner's Edit item
+                    return $pick('/^Manual adjustment via Inventory screen \((.*)\)$/u', ['Restock', 'Damaged', 'Returned', 'Count correction']);
+                }
+                if (str_starts_with($notes, 'Initial stock on item creation')) {
+                    return 'New item';
+                }
+
+                return str_starts_with($notes, 'Opening balance') ? 'Opening balance' : '';
+
+            default:
+                return '';
+        }
+    }
+
+    /** "Name (Size M)", or just "Name" (this list's own style; the shared nameWithSize() is not used here). */
+    private static function itemName(array $r): string
+    {
+        $size = trim((string) ($r['size'] ?? ''));
+
+        return (string) ($r['item_name'] ?? $r['item_id'] ?? 'Unknown item') . ($size !== '' ? " (Size {$size})" : '');
+    }
+
+    /** "Name (Size M) ×20, Name ×20, +1 more" (the first two items of a group). */
+    private static function firstItems(array $rows, callable $qty): string
+    {
+        $names = array_map(static fn ($r) => self::itemName($r) . ' ' . $qty((int) $r['quantity_changed']), array_slice($rows, 0, 2));
+        if (count($rows) > 2) {
+            $names[] = '+' . (count($rows) - 2) . ' more';
+        }
+
+        return implode(', ', $names);
+    }
+
+    /** "+3", "−3" (a real minus sign), "0". */
+    private static function signed(int $n): string
+    {
+        return $n > 0 ? '+' . $n : ($n < 0 ? '−' . abs($n) : '0');
+    }
+
+    private static function plural(int $n, string $word): string
+    {
+        return $n . ' ' . $word . ($n === 1 ? '' : 's');
     }
 
     /** Active items for the item list: by name (case-insensitive, as the SQL had it), then size in natural order. */

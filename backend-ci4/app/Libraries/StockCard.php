@@ -207,7 +207,7 @@ final class StockCard
     }
 
     /** Receipt numbers, PO / DR numbers and count statuses for the rows, in three queries. */
-    private static function references(array $rows): array
+    public static function references(array $rows): array
     {
         $db       = db_connect();
         $salesIds = [];
@@ -233,7 +233,7 @@ final class StockCard
     }
 
     /** @return array{0: string, 1: string} [reference, note] ("—" when there is none) */
-    private static function describe(array $r, array $refs, bool $staff): array
+    public static function describe(array $r, array $refs, bool $staff): array
     {
         $notes = trim((string) ($r['notes'] ?? ''));
 
