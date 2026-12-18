@@ -1,0 +1,152 @@
+/* public/assets/css/staff-account.css
+ *
+ * Staff "My Account" (app/Views/staff/account.php). The same look as the Owner's Settings > My Profile
+ * (its rules live inline in app/Views/admin/settings.php and are copied here, not shared): a left card
+ * (who you are) and two cards on the right, "Personal information" and "Sign-in & security", that open
+ * in place. Staff-only class names (sa-*), so nothing here can change the Owner's page.
+ */
+
+.sa-page { font-family: 'Poppins', sans-serif; }
+.sa-page :is(button, input, h2, h3) { font-family: inherit; }
+.sa-layout { display: grid; grid-template-columns: 340px minmax(0, 1fr); gap: 24px; align-items: stretch; }
+.sa-card { background: #fff; border-radius: var(--radius-card); padding: 26px 32px; box-shadow: 0 1px 3px rgba(0,0,0,.06); min-width: 0; }
+.sa-main { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
+
+/* ---------------------------------------------------------------- left card
+   In view mode it is as tall as the right column (grid stretch). While a section on the right is
+   open, .is-locked keeps its view-mode height (an inline height set by the page script), so it
+   never stretches with the open section. One column: no locking. */
+.sa-who { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.sa-who.is-locked { align-self: start; }
+.sa-avatar {
+    width: 96px; height: 96px; flex-shrink: 0; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: #EAF1E3; color: #2F5A27; font-size: 30px; font-weight: 600; line-height: 1;
+    user-select: none;
+}
+.sa-who-name { margin: 16px 0 10px; max-width: 100%; font-size: 19px; font-weight: 600; line-height: 1.35; color: #1F2617; overflow-wrap: anywhere; }
+.sa-role-pill { background: #ECEAE4; color: #1F2617; border-radius: var(--radius-pill); padding: 4px 14px; font-size: 13px; font-weight: 600; }
+.sa-who-divider { align-self: stretch; height: 1px; margin: 22px 0 18px; border: 0; background: #F0EDE6; opacity: 1; }
+.sa-facts { align-self: stretch; display: flex; flex-direction: column; gap: 16px; margin: 0; text-align: left; }
+.sa-facts dt { margin: 0 0 4px; font-size: 13px; font-weight: 400; color: #5C6152; }
+.sa-facts dd { margin: 0; font-size: 15px; font-weight: 500; color: #1F2617; overflow-wrap: anywhere; }
+.sa-status { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: var(--radius-pill); font-size: 14px; font-weight: 600; }
+.sa-status::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.sa-status.is-active { background: #EAF1E3; color: #2F5A27; }
+.sa-status.is-inactive { background: #ECEAE4; color: #5C6152; }
+
+/* ---------------------------------------------------------------- right cards: head */
+.sa-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 10px; }
+.sa-page .sa-title { margin: 0; font-size: 18px; font-weight: 600; line-height: 36px; color: #1F2617; }
+.sa-sub { margin: -6px 0 8px; font-size: 14px; line-height: 1.55; color: #5C6152; }
+
+/* Edit / Change: the app's white secondary button (Edit with the shared pen). */
+.sa-btn-outline {
+    flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    height: 38px; padding: 0 16px; border: 1px solid #D6D2C6; border-radius: var(--radius-control);
+    background: #fff; color: #1F2617; font-size: 14px; font-weight: 500; line-height: 1; cursor: pointer;
+    transition: background-color .15s ease;
+}
+.sa-btn-outline:hover:not(:disabled) { background: #F7F5F0; }
+.sa-btn-outline:disabled { color: #A3A69A; border-color: #E6E3DA; cursor: not-allowed; }
+.sa-btn-outline svg { width: 16px; height: 16px; flex: none; }
+.sa-btn-sm { height: 34px; padding: 0 14px; font-size: 13.5px; }
+.sa-btn-outline[aria-expanded="true"] { background: #EEF3E8; border-color: #C9D8BC; color: #2F5A27; }
+.sa-page [hidden] { display: none !important; }
+
+/* ---------------------------------------------------------------- view rows (label 240px) */
+.sa-rows { margin: 0; }
+.sa-row { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 16px; align-items: center; padding: 14px 0; border-bottom: 1px solid #F0EDE6; min-height: 54px; }
+.sa-row.has-action { grid-template-columns: 240px minmax(0, 1fr) auto; }
+.sa-rows > .sa-row:last-child,
+.sa-items > .sa-item:last-child { border-bottom: 0; }
+.sa-row-label { margin: 0; font-size: 14px; font-weight: 400; color: #5C6152; }
+.sa-row-value { margin: 0; font-size: 14px; font-weight: 500; color: #1F2617; overflow-wrap: anywhere; }
+.sa-empty { color: #7A7E70; font-weight: 400; }
+.sa-muted { color: #5C6152; font-weight: 400; font-size: 13px; }
+.sa-dots { letter-spacing: 3px; }
+.sa-pill-set { display: inline-block; padding: 2px 10px; border-radius: 999px; background: #EAF1E3; color: #2F5A27; font-size: 12px; font-weight: 600; line-height: 1.6; }
+.sa-pill-wait { display: inline-block; margin-left: 10px; padding: 2px 10px; border-radius: 999px; background: #FDF3DC; color: #7A5A00; font-size: 12px; font-weight: 500; line-height: 1.6; }
+.sa-pin-date { margin-left: 8px; font-size: 14px; font-weight: 400; color: #5C6152; }
+.sa-reset-note { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; color: #8A6A00; }
+
+/* Sign-in & security: a row, and under it the panel its Change button opens. */
+.sa-item { border-bottom: 1px solid #F0EDE6; }
+.sa-item > .sa-row { border-bottom: 0; }
+.sa-panel { margin: 0 0 16px; padding: 22px 20px; background: #FAF9F5; border: 1px solid #E8E5DC; border-radius: 14px; }
+.sa-panel-title { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: #1F2617; }
+.sa-panel-sub { margin: 0 0 16px; font-size: 13.5px; line-height: 1.5; color: #5C6152; }
+.sa-panel-sub strong { color: #1F2617; font-weight: 500; }
+
+/* ---------------------------------------------------------------- edit forms (label 180px, inputs 44px) */
+.sa-form { margin-top: 4px; }
+.sa-field { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 6px 16px; align-items: start; margin-bottom: 16px; }
+.sa-field > label,
+.sa-label-row { padding-top: 12px; }
+.sa-form label { margin: 0; font-size: 14px; font-weight: 500; color: #1F2617; }
+.sa-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.sa-count { font-size: 12px; line-height: 1; color: #5C6152; font-variant-numeric: tabular-nums; }
+.sa-count.is-near { color: #8A6A00; }
+.sa-count.is-over { color: #A1261B; }
+.sa-control { min-width: 0; }
+.sa-form .sa-field input:not([type="hidden"]) {
+    width: 100%; height: 44px; padding: 0 14px; font-size: 15px; color: #1F2617;
+    border: 1px solid #D6D2C6; border-radius: 10px; background: #fff;
+}
+.sa-form .sa-field input:focus { outline: none; border-color: #71AA60; box-shadow: 0 0 0 3px rgba(113, 170, 96, .25); }
+.sa-form .sa-field input.is-invalid,
+.sa-form .sa-field input[aria-invalid="true"] { border-color: #C0392B; }
+.sa-form .sa-field input.is-invalid:focus,
+.sa-form .sa-field input[aria-invalid="true"]:focus { box-shadow: 0 0 0 3px rgba(192, 57, 43, .15); }
+.sa-hint { margin-top: 6px; font-size: 13px; line-height: 1.45; color: #5C6152; }
+.sa-error { margin-top: 6px; font-size: 13px; color: #A1261B; }
+.sa-error:empty { display: none; }
+
+/* The 6-digit code and the 4-digit PIN: 168px, centred. */
+.sa-form .sa-field input.sa-short { width: 168px; max-width: 100%; text-align: center; }
+.sa-form .sa-field input.sa-code { font-size: 18px; letter-spacing: .4em; padding: 0 0 0 .4em; }
+.sa-form .sa-field input.sa-pin { font-size: 20px; letter-spacing: .6em; padding: 0 0 0 .6em; }
+.sa-form .sa-field input.sa-pin::placeholder { color: #B5B8AC; letter-spacing: .6em; }
+.sa-form .sa-field input.sa-pin::-ms-reveal { display: none; }
+.sa-pin-checklist { margin: -6px 0 16px 196px; min-width: 0; }
+.sa-pin-checklist .pin-checklist { margin: 0; }
+
+/* A server error: at the top of the section it is about. */
+.sa-alert { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: #FDF2F0; border: 1px solid #E9A59B; color: #7A1F14; font-size: 14px; line-height: 1.5; }
+.sa-alert-icon { flex: none; margin-top: 2px; }
+.sa-alert.is-info { background: #EEF4FA; border-color: #B9CFE4; color: #1E3A56; }
+
+/* "You used this password recently": the suggested password and Use this. */
+.sa-suggest { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 16px; padding: 12px 14px; border-radius: 10px; background: #EEF3E8; border: 1px solid #D5E2C9; font-size: 14px; color: #1F2617; }
+.sa-suggest code { padding: 3px 8px; border: 1px solid #D6D2C6; border-radius: 6px; background: #fff; color: #1F2617; font-size: 13px; }
+
+/* Footer: Cancel and Save. */
+.sa-foot { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.sa-card > .sa-form .sa-foot { padding-top: 16px; border-top: 1px solid #F0EDE6; }
+.sa-cancel,
+.sa-page .sa-save.btn { height: 42px; padding: 0 20px; border-radius: var(--radius-control); font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; }
+.sa-cancel { border: 1px solid #D6D2C6; background: #fff; color: #1F2617; cursor: pointer; transition: background-color .15s ease; }
+.sa-cancel:hover { background: #F7F5F0; }
+
+/* ---------------------------------------------------------------- narrower screens */
+@media (max-width: 1100px) {
+    .sa-layout { grid-template-columns: minmax(0, 1fr); }
+    .sa-who.is-locked { height: auto !important; }
+    .sa-row { grid-template-columns: 150px minmax(0, 1fr); }
+    .sa-row.has-action { grid-template-columns: 150px minmax(0, 1fr) auto; }
+    .sa-field { grid-template-columns: 150px minmax(0, 1fr); }
+    .sa-pin-checklist { margin-left: 166px; }
+}
+@media (max-width: 576px) {
+    .sa-card { padding: 22px 20px; }
+    .sa-row, .sa-row.has-action, .sa-field { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .sa-row.has-action .sa-row-action { justify-self: start; }
+    .sa-field > label, .sa-label-row { padding-top: 0; }
+    .sa-pin-checklist { margin-left: 0; }
+    .sa-cancel, .sa-page .sa-save.btn { min-height: 44px; }
+}
+
+/* Measuring the view-mode height (page script, one moment, never painted): every section closed. */
+.sa-layout.is-measuring [data-sa-open] { display: none !important; }
+.sa-layout.is-measuring [data-sa-view][hidden] { display: block !important; }
+.sa-layout.is-measuring .sa-btn-outline[hidden] { display: inline-flex !important; }

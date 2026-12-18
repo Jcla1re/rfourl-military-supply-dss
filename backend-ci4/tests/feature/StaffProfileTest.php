@@ -98,7 +98,7 @@ final class StaffProfileTest extends DemoTestCase
 
         $row = $this->user($this->id['staff']);
         $this->assertSame('Renamed Cashier', $row->full_name);
-        $this->assertSame('0917 000 0000', $row->phone);
+        $this->assertSame('09170000000', $row->phone, 'saved as 11 digits (the Owner\'s rule)');
         $this->assertSame('cashier@real.test', $row->email);
         $this->assertSame(1, $this->db->table('security_log')->where('event', 'profile_updated')->countAllResults());
         $this->assertSame(0, $this->db->table('notifications')->countAllResults());
@@ -126,7 +126,8 @@ final class StaffProfileTest extends DemoTestCase
         }
         $this->assertStringNotContainsString('name="username"', $body);
         $this->assertStringNotContainsString('name="role"', $body);
-        $this->assertStringContainsString('Your username and role are set by the owner.', $body);
+        // The username is shown, not editable: "cashier_normal · Set by the owner".
+        $this->assertStringContainsString('cashier_normal <span class="sa-muted">· Set by the owner</span>', html_entity_decode($body, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
     }
 
     private function dom(string $html): DOMXPath
@@ -185,7 +186,7 @@ final class StaffProfileTest extends DemoTestCase
             'name too long' => [['full_name' => str_repeat('a', 101)], 'Your name can be up to 100 characters.'],
             'not an email'  => [['email' => 'not-an-email'], 'Enter a real email address.'],
             'no email'      => [['email' => ''], 'Enter your email address.'],
-            'number too long' => [['phone' => str_repeat('9', 21)], 'The contact number can be up to 20 characters.'],
+            'number too long' => [['phone' => str_repeat('9', 21)], 'Use an 11-digit mobile number like 0917 123 4567.'],
             'email in use'  => [['email' => 'owner@real.test', 'current_password' => 'CashierPass123'], 'That email is already used by another account.'],
         ];
 
@@ -199,6 +200,96 @@ final class StaffProfileTest extends DemoTestCase
         $this->assertSame('Real Cashier', $row->full_name);
         $this->assertSame('cashier@real.test', $row->email);
         $this->assertSame([], $this->mail->sent);
+    }
+
+    // ---------------------------------------------------------------- contact number (the Owner's rule)
+
+    private function phone(): ?string
+    {
+        return $this->user($this->id['staff'])->phone;
+    }
+
+    public function testAContactNumberThatIsNotAMobileNumberIsRefused(): void
+    {
+        foreach (['fsfsffsf', '12345', '0917 123 456'] as $typed) {
+            unset($_SESSION['error']);
+            $this->saveProfile(['full_name' => 'Renamed Cashier', 'phone' => $typed]);
+
+            $this->assertSame('Use an 11-digit mobile number like 0917 123 4567.', $this->flash('error'), "'{$typed}'");
+            $this->assertNull($this->phone(), "'{$typed}' is not saved");
+            $this->assertSame('Real Cashier', $this->user($this->id['staff'])->full_name, 'nothing is saved');
+        }
+    }
+
+    public function testAMobileNumberIsSavedAsElevenDigits(): void
+    {
+        foreach (['0917 123 4567', '0917-123-4567', '+63 917 123 4567'] as $typed) {
+            $this->db->table('users')->update(['phone' => null], ['user_id' => $this->id['staff']]);
+            unset($_SESSION['error']);
+            $this->saveProfile(['phone' => $typed]);
+
+            $this->assertNull($this->flash('error'), "'{$typed}'");
+            $this->assertSame('09171234567', $this->phone(), "'{$typed}'");
+        }
+
+        // Empty is allowed: it clears the number.
+        $this->saveProfile(['phone' => '']);
+        $this->assertNull($this->flash('error'));
+        $this->assertNull($this->phone());
+    }
+
+    public function testAnUnchangedOldNumberDoesNotBlockSavingTheName(): void
+    {
+        $this->db->table('users')->update(['phone' => 'fsfsffsf'], ['user_id' => $this->id['staff']]);
+
+        $this->saveProfile(['full_name' => 'Renamed Cashier', 'phone' => 'fsfsffsf']);
+
+        $this->assertNull($this->flash('error'));
+        $this->assertSame('Renamed Cashier', $this->user($this->id['staff'])->full_name);
+        $this->assertSame('fsfsffsf', $this->phone(), 'the old value stays as it was');
+    }
+
+    public function testTheContactNumberIsShownGroupedWithALiveCheck(): void
+    {
+        $this->db->table('users')->update(['phone' => '09171234567'], ['user_id' => $this->id['staff']]);
+        $body = (string) $this->staff()->get('staff/account')->getBody();
+
+        $this->assertStringContainsString('<dd class="sa-row-value">0917 123 4567</dd>', $body);
+        $this->assertMatchesRegularExpression('#<input id="acctPhone" name="phone" value="09171234567"[^>]*maxlength="20" inputmode="tel"#', $body);
+        $this->assertStringContainsString('<div class="sa-error" id="acctPhoneErr" role="alert"></div>', $body);
+        $this->assertStringContainsString('PHONE_MSG = "Use an 11-digit mobile number like 0917 123 4567."', $body);
+        $this->assertStringContainsString("profileSave.disabled = !changed || msg !== '' || phoneMsg !== ''", $body, 'Save stays disabled while the number is wrong.');
+    }
+
+    // ---------------------------------------------------------------- email: any letter case, saved lowercased
+
+    public function testAnEmailUsedByAnotherAccountInAnyLetterCaseIsRefused(): void
+    {
+        $this->db->table('users')->update(['email' => 'staff1@example.com'], ['user_id' => $this->id['demo_staff']]);
+
+        foreach (['Staff1@Example.com', '  STAFF1@example.com '] as $typed) {
+            unset($_SESSION['error']);
+            $this->saveProfile(['email' => $typed, 'current_password' => 'CashierPass123']);
+
+            $this->assertSame('That email is already used by another account.', $this->flash('error'), "'{$typed}'");
+        }
+        $this->assertSame([], $this->mail->sent);
+        $this->assertArrayNotHasKey(self::KEY, $_SESSION);
+        $this->assertSame('cashier@real.test', $this->email());
+    }
+
+    public function testANewEmailIsSavedLowercased(): void
+    {
+        $this->saveProfile(['email' => ' New.Address@Real.TEST ', 'current_password' => 'CashierPass123']);
+        $pending = $_SESSION[self::KEY] ?? null;
+        $this->assertSame('new.address@real.test', $pending['email'] ?? null);
+
+        $mails = $this->mailsTo('new.address@real.test');
+        $this->assertCount(1, $mails, 'the code goes to the lowercased address');
+        $this->assertSame(1, preg_match('/code is: (\d{6})/', (string) $mails[0]['setAltMessage'], $m));
+
+        $this->confirm($m[1], $pending);
+        $this->assertSame('new.address@real.test', $this->email());
     }
 
     public function testAnEmailThatDiffersOnlyInCaseIsNotAChange(): void
@@ -249,6 +340,24 @@ final class StaffProfileTest extends DemoTestCase
         $this->assertSame('cashier@real.test', $this->email());
         $this->assertSame(0, $this->db->table('notifications')->countAllResults());
         $this->assertSame(1, $_SESSION[self::KEY]['tries']);
+    }
+
+    public function testACodeThatIsNotSixDigitsIsRefusedWithoutUsingATry(): void
+    {
+        [$code, $pending] = $this->requestChange();
+
+        foreach (['', '12345', '1234567', 'abcdef', '12 345', '12a456'] as $typed) {
+            unset($_SESSION['error']);
+            $this->confirm($typed, $pending);
+
+            $this->assertSame('Enter the 6-digit code from your email.', $this->flash('error'), "'{$typed}'");
+            $this->assertSame(0, $_SESSION[self::KEY]['tries'], "'{$typed}' must not use up a try");
+        }
+        $this->assertSame('cashier@real.test', $this->email());
+
+        // The right code still works afterwards.
+        $this->confirm($code, $pending);
+        $this->assertSame('new@real.test', $this->email());
     }
 
     public function testFiveWrongCodesCancelTheChange(): void
