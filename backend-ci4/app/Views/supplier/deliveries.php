@@ -32,6 +32,22 @@
 .dv-items-table input[type="checkbox"] { width: 18px; height: 18px; cursor: pointer; }
 .dv-items-table tfoot td { font-weight: 700; border-top: 2px solid #ddd; border-bottom: none; }
 .dv-awaiting-note { color: #888; font-size: 13px; font-style: italic; margin-top: 4px; }
+
+/* Empty state (no deliveries): the shared .empty-state box, with this page's own icon circle, title,
+   text and a link to New Orders. Scoped to .dv-empty so the shared style stays as it is elsewhere. */
+.dv-empty { display: flex; flex-direction: column; align-items: center; }
+.dv-empty-icon {
+    width: 56px; height: 56px; border-radius: 50%; margin-bottom: 14px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: #F0EEE7; color: #5C6152; font-size: 24px; line-height: 1;
+}
+.dv-empty-icon i, .dv-empty-icon i::before { display: block; line-height: 1; }
+.dv-empty-title { font-size: 16px; font-weight: 600; line-height: 1.4; color: #1F2617; margin: 0; }
+.dv-empty-text { font-size: 14px; line-height: 1.5; color: #5C6152; max-width: 420px; margin: 6px auto 0; }
+/* Export PDF's button (.btn-outline-secondary .btn-sm: border, colour, radius, height, shared hover). */
+.dv-empty .dv-empty-action { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; }
+.dv-empty .dv-empty-action i { font-size: 12px; }
+.dv-empty .dv-empty-action:focus-visible:not(#focus-boost) { outline: 2px solid #4A6741; outline-offset: 2px; }
 </style>
 
 <div class="page-wrap">
@@ -39,7 +55,12 @@
     <?php if (!empty($error)): ?><div class="alert alert-danger"><?= esc($error) ?></div><?php endif; ?>
 
     <?php if (empty($orders)): ?>
-        <div class="empty-state"><i class="bi bi-truck" aria-hidden="true"></i> No shipments to send.</div>
+        <div class="empty-state dv-empty" id="dvEmpty">
+            <span class="dv-empty-icon" aria-hidden="true"><i class="bi bi-truck"></i></span>
+            <h2 class="dv-empty-title">No deliveries to prepare</h2>
+            <p class="dv-empty-text">When you accept a new order, it appears here so you can prepare and ship it.</p>
+            <a href="<?= site_url('supplier/new-orders') ?>" class="btn btn-outline-secondary btn-sm dv-empty-action" id="dvEmptyNewOrders">View New Orders <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+        </div>
     <?php else: ?>
         <?php foreach ($orders as $o): ?>
             <?php
